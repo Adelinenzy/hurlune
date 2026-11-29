@@ -83,7 +83,7 @@
     let lastW=0,lastH=0;
 
     /* ---------- état ---------- */
-    let chars={}, order=[], me=null, votes={}, mood=opts.mood||"dusk", tod=MOOD_TOD[mood], todT=tod, paused=false, onPick=null, canPick=()=>false, hover=null;
+    let chars={}; R4._chars=chars; let order=[], me=null, votes={}, mood=opts.mood||"dusk", tod=MOOD_TOD[mood], todT=tod, paused=false, onPick=null, canPick=()=>false, hover=null;
     let camYaw=0, drag=0, dragging=false, dragX=0, moved=0, downId=null, zoom=1, T0=performance.now(), last=0, cine=0;
     let focus=null, camFW=0, spkAt=null, deaths=[];
     // météo et vie sauvage
@@ -138,12 +138,12 @@
         T.shR=[-.2+Math.sin(t*.9)*.05,0,.15]; T.head=[Math.sin(t*.7)*.06,Math.sin(t*.45)*.25,0];
         if(cheer){ T.shR=[-.3,0,-2.6]; T.elR=[-.5,0,0]; T.shL=[.05,0,-.3]; T.head=[-.1,.12,0]; } }
       // regard
-      const hp=[c.x,1.2,c.z]; const L=c.look||[0,.8,0]; const d=sub(L,hp); const f=-c.face; const lx=d[0]*Math.cos(f)+d[2]*Math.sin(f)*-1, lz=d[0]*Math.sin(f)+d[2]*Math.cos(f);
+      const hp=[c.x,1.2,c.z]; const L=c.look||[0,.8,0]; const d=sub(L,hp); const f=c.face; const lx=d[0]*Math.cos(f)-d[2]*Math.sin(f), lz=d[0]*Math.sin(f)+d[2]*Math.cos(f);
       let yaw=clamp(Math.atan2(lx,lz),-1.1,1.1), pitch=clamp(-Math.atan2(d[1],Math.hypot(lx,lz)),-.5,.6);
       if(!preview){ T.neck=[pitch*.35,yaw*.35,0]; T.head=[pitch*.65,yaw*.65,Math.sin(t*.6+c.seed)*.04]; }
       c.lookYP=[yaw,pitch];
       if(c.point&&chars[c.point]&&c.am){ const tg=chars[c.point]; const th=tg.headTop||[tg.x,1,tg.z]; const sh=c.rig&&c.rig.W[c.rig.id.RightArm]&&c.rootR?M.xf(c.rootR,[c.rig.W[c.rig.id.RightArm][12],c.rig.W[c.rig.id.RightArm][13],c.rig.W[c.rig.id.RightArm][14]]):[c.x,1.1,c.z];
-        const dw=nrm(sub([th[0],th[1]-.25,th[2]],sh)); const f2=c.face; c.am.pointDir=[dw[0]*Math.cos(f2)+dw[2]*Math.sin(f2),dw[1],-dw[0]*Math.sin(f2)+dw[2]*Math.cos(f2)]; }
+        const dw=nrm(sub([th[0],th[1]-.25,th[2]],sh)); const f2=c.face; c.am.pointDir=[dw[0]*Math.cos(f2)-dw[2]*Math.sin(f2),dw[1],dw[0]*Math.sin(f2)+dw[2]*Math.cos(f2)]; }
       if(!preview&&c.warm&&!c.sleep&&mood!=="day"){ T.shL=[-1.12,.28,-.05]; T.shR=[-1.12,-.28,.05]; T.elL=[-.55,0,0]; T.elR=[-.55,0,0]; const r=Math.sin(t*3+c.seed)*.06; T.elL[0]+=r; T.elR[0]-=r; }
       if(c.talk>0){ const g=Math.sin(t*4.2+c.seed), g2=Math.sin(t*2.1+c.seed*2);
         if(g2>0){ T.shR=[-.95+g*.18,-.25,.3]; T.elR=[-1.25+g*.3,0,0]; } else { T.shL=[-.95+g*.18,.25,-.3]; T.elL=[-1.25+g*.3,0,0]; }
@@ -199,14 +199,14 @@
       if(pw>.01&&am.pointDir){ for(const b of ["RightArm","RightForeArm"]){ const d=R4.animDir(rig,Wq,b); R4.animTurn(rig,Wq,b,AN.qslerp([0,0,0,1],AN.qfromto(d,am.pointDir),pw)); } }
     }; }
     /* ---------- caméra : plan sur un personnage ---------- */
-    function focusOn(id,dur,ang,dist,sign){ if(!chars[id]||preview) return; const c=chars[id];
+    function focusOn(id,dur,ang,dist,sign,h){ if(!chars[id]||preview) return; const c=chars[id];
       // côté du cercle le plus proche de la caméra actuelle
       const td=nrm([-c.x,0,-c.z]), sd=[-td[2],0,td[0]]; const ce=camE||[0,5,8];
       const pick=sg=>{ const a=ang*sg; const e=[c.x+(td[0]*Math.cos(a)+sd[0]*Math.sin(a))*4,0,c.z+(td[2]*Math.cos(a)+sd[2]*Math.sin(a))*4]; return Math.hypot(e[0]-ce[0],e[2]-ce[2]); };
-      focus={id,t:0,dur:dur||4.5,ang:ang*(sign||(pick(1)<pick(-1)?1:-1)),dist:dist||3}; }
+      focus={id,t:0,dur:dur||4.5,ang:ang*(sign||(pick(1)<pick(-1)?1:-1)),dist:dist||3,h}; }
     /* ---------- morts selon la cause (sans rien révéler de plus que le message public) ---------- */
     function deathFx(id,cause,from){ const c=chars[id]; if(!c) return;
-      if(cause!=="wolf"&&cause!=="white") focusOn(id,4.8,1.2,2.9);
+      if(cause!=="wolf"&&cause!=="white") focusOn(id,4.8,1.2,3.1,0,1.8);
       deaths.push({id,cause,from,t:0});
       // les autres se tournent vers la victime, certains réagissent
       for(const o of order){ const x=chars[o]; if(!x||o===id||!x.alive) continue; x.lookTarget=id; x.lookT=3.5+Math.random()*2;
@@ -235,7 +235,7 @@
       const c=chars[id]; if(!c) return false;
       if(c.dying&&c.dying<1.2){ c.dying=0; c.die=0; } c.holdDeath=true;
       wolf={id,variant:variant||"wolf",t:0,onStrike,struck:false,rig:null,pose:{},alpha:1};
-      focusOn(id,6,1.25,4.8,1); deathFx(id,variant==="white"?"white":"wolf");
+      focusOn(id,6,1.1,4.6,1,2.3); deathFx(id,variant==="white"?"white":"wolf");
       if(realOK()) R4.loadChar("werewolf").then(()=>{ if(!wolf) return; const b=R4.charRig("werewolf"); if(!b) return; const g=R4.charGPU(gl,"werewolf"); g.ready.then(()=>{ if(!wolf) return; const inst=Object.create(b); inst.mats=new Float32Array(b.n*16); inst.W=[]; wolf.rig=inst; }); }).catch(()=>{});
       return true;
     }
@@ -457,8 +457,8 @@
         if(focus){ focus.t+=dt; if(focus.t>focus.dur||!chars[focus.id]) focus=null; }
         const fwT=focus?smooth(0,.9,focus.t)*(1-smooth(focus.dur-1,focus.dur,focus.t)):0; camFW=fwT;
         if(focus&&fwT>0){ const c=chars[focus.id]; const td=nrm([-c.x,0,-c.z]), sd=[-td[2],0,td[0]], a=focus.ang, dd=focus.dist-focus.t*.12;
-          const fe=[c.x+(td[0]*Math.cos(a)+sd[0]*Math.sin(a))*dd,1.35+Math.sin(t*.5)*.03,c.z+(td[2]*Math.cos(a)+sd[2]*Math.sin(a))*dd];
-          const hp=c.hipsW||[c.x,.6,c.z]; focus.at=lerp3(focus.at||[c.x,.95,c.z],[hp[0],Math.max(.55,hp[1]+.35),hp[2]],1-Math.exp(-dt*3)); const fa=focus.at; const k=fwT*fwT*(3-2*fwT); eye=lerp3(eye,fe,k); at=lerp3(at,fa,k); }
+          const fe=[c.x+(td[0]*Math.cos(a)+sd[0]*Math.sin(a))*dd,(focus.h||1.5)+Math.sin(t*.5)*.03,c.z+(td[2]*Math.cos(a)+sd[2]*Math.sin(a))*dd];
+          const hp=c.hipsW||[c.x,.6,c.z]; focus.at=lerp3(focus.at||[c.x,.95,c.z],[hp[0],Math.max(.55,hp[1]+.35),hp[2]],1-Math.exp(-dt*3)); const fa=focus.at; const k=fwT*fwT*(3-2*fwT); eye=lerp3(eye,fe,k); eye[1]+=Math.sin(k*Math.PI)*1.6; at=lerp3(at,fa,k); }
         // la caméra glisse légèrement vers celui qui parle
         let sp=null; for(const id of order){ const c=chars[id]; if(c&&c.talk>0&&c.headTop) sp=c.headTop; }
         spkAt=lerp3(spkAt||at,sp||at,1-Math.exp(-dt*1.6)); at=lerp3(at,spkAt,.16*(1-camFW)); }

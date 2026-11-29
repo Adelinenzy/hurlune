@@ -4,7 +4,7 @@
    Pour un personnage : W(t) = D(t)·T_perso, puis rotations locales. Le même code sert à la cuisson (tools/anims). */
 (function(){
   "use strict";
-  const g=(typeof window!=="undefined"?window:globalThis); const R4=g.R4||(g.R4={});
+  const g=(typeof window!=="undefined"?window:globalThis); const RR=(typeof R4!=="undefined")?R4:(g.R4||(g.R4={}));
   const A={};
   const qmul=(a,b)=>[a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1], a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0], a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3], a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]];
   const qinv=q=>[-q[0],-q[1],-q[2],q[3]];
@@ -90,5 +90,5 @@
     const h=c.h; for(let j=0;j<3;j++) out.h[j]=(h[f0*3+j]+(h[f1*3+j]-h[f0*3+j])*k)/10000;
     return out;
   };
-  R4.ANIM=A;
+  RR.ANIM=A;
 })();
