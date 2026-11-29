@@ -237,7 +237,8 @@ const R4 = {};
   layout(location=0) in vec2 aQ; layout(location=1) in vec4 aPS; layout(location=2) in vec4 aCol; layout(location=3) in vec4 aK;
   uniform mat4 uVP; uniform vec3 uR,uU; out vec2 vUV; out vec4 vCol; out vec4 vK;
   void main(){ float rot=aK.z; vec2 q=vec2(aQ.x*cos(rot)-aQ.y*sin(rot),aQ.x*sin(rot)+aQ.y*cos(rot));
-    vec3 up=aK.x<.5?vec3(0,1,0):uU; vec3 p=aPS.xyz+(uR*q.x+up*(q.y+(aK.x<.5?.5:0.)))*aPS.w;
+    bool rain=aK.x>3.5&&aK.x<4.5; if(rain) q=vec2(aQ.x*.22,aQ.y*7.);
+    vec3 up=(aK.x<.5||rain)?vec3(0,1,0):uU; vec3 p=aPS.xyz+(uR*q.x+up*(q.y+(aK.x<.5?.5:0.)))*aPS.w;
     vUV=aQ+.5; vCol=aCol; vK=aK; gl_Position=uVP*vec4(p,1.); }`;
   R4.PART_FS=`#version 300 es
   precision highp float; in vec2 vUV; in vec4 vCol; in vec4 vK; out vec4 o; uniform float uTime,uAdd;
@@ -253,6 +254,11 @@ const R4 = {};
     float d=length(uv-.5)*2.;
     if(k<1.5){ float a=smoothstep(1.,.0,d); o=vec4(vCol.rgb*a*a*vCol.a*3.,a*vCol.a); return; } // braise / étincelle
     if(k<2.5){ float nn=fbm(vec3(uv*3.+vK.y*9.,uTime*.15+vK.y)); float a=smoothstep(1.,.15,d+(nn-.5)*.9)*vCol.a; o=vec4(vCol.rgb,a); return; } // fumée / brume
+    if(k>3.5&&k<4.5){ float a=smoothstep(1.,0.,abs(uv.x-.5)*2.)*smoothstep(0.,.35,uv.y)*smoothstep(1.,.65,uv.y)*vCol.a; o=vec4(vCol.rgb*a,a); return; } // pluie
+    if(k>4.5&&k<5.5){ vec2 c=(uv-.5)*vec2(2.,3.4); float e=length(c); float a=smoothstep(1.,.9,e+abs(c.y)*.15); float vein=smoothstep(.06,.0,abs(c.x))*.35; o=vec4(vCol.rgb*(1.-vein)*a*vCol.a,a*vCol.a); return; } // feuille
+    if(k>5.5&&k<6.5){ vec2 c=uv-.5; float bat=step(.5,fract(vK.y*7.)); float f=sin(uTime*mix(7.,15.,bat)+vK.y*40.); float ax=abs(c.x);
+      float wy=ax*f*.55; float th=.07*(1.-ax*1.7)*(1.+bat*.6); float wing=step(ax,.48)*smoothstep(th,th*.4,abs(c.y-wy));
+      float body=smoothstep(.09,.05,length(c*vec2(1.6,1.))); float a=max(wing,body)*vCol.a; o=vec4(vCol.rgb*a,a); return; } // oiseau / chauve-souris
     float a=smoothstep(1.,0.,d); o=vec4(vCol.rgb*a*vCol.a,a*vCol.a); }`;
   // post-process
   R4.QUAD_VS=`#version 300 es
@@ -270,12 +276,18 @@ const R4 = {};
     c+=(texture(uTex,vUV+vec2(-1,-1)*uPx).rgb+texture(uTex,vUV+vec2(1,-1)*uPx).rgb+texture(uTex,vUV+vec2(-1,1)*uPx).rgb+texture(uTex,vUV+vec2(1,1)*uPx).rgb)*2.;
     o=vec4(c/12.+texture(uPrev,vUV).rgb,1.); }`;
   R4.COMP_FS=`#version 300 es
-  precision highp float; in vec2 vUV; out vec4 o; uniform sampler2D uScene,uBloom; uniform float uExp,uBloomK,uVig,uTime,uGrain; uniform vec3 uLift,uGain,uVigCol;
+  precision highp float; in vec2 vUV; out vec4 o; uniform sampler2D uScene,uBloom; uniform float uExp,uBloomK,uVig,uTime,uGrain,uSat,uFocus; uniform vec3 uLift,uGain,uVigCol;
   vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
-  void main(){ vec3 c=texture(uScene,vUV).rgb; vec3 b=texture(uBloom,vUV).rgb; c+=b*uBloomK;
+  void main(){ vec3 c=texture(uScene,vUV).rgb;
+    // plan rapproché : flou de profondeur doux sur les bords de l'image
+    float edge=smoothstep(.3,.75,length((vUV-.5)*vec2(1.25,1.)))*uFocus;
+    if(edge>.01){ vec3 acc=c; float r=edge*.007; for(int i=0;i<10;i++){ float a=float(i)*.628+.3; acc+=texture(uScene,vUV+vec2(cos(a),sin(a)*1.6)*r*(1.+float(i&1))).rgb; } c=acc/11.; }
+    vec3 b=texture(uBloom,vUV).rgb; c+=b*uBloomK;
     c*=uExp; c=aces(c); c=pow(c,vec3(1./2.2)); c=c*uGain+uLift*(1.-c);
+    float l=dot(c,vec3(.299,.587,.114)); c=max(mix(vec3(l),c,uSat),0.);
     vec2 q=vUV-.5; float v=smoothstep(.85,.2,length(q*vec2(1.1,1.)))*uVig+(1.-uVig); c=mix(uVigCol,c,v);
     float g=fract(sin(dot(vUV*1000.+uTime,vec2(12.9898,78.233)))*43758.5453); c+=(g-.5)*uGrain;
+    float bar=.075*uFocus; c*=smoothstep(bar,bar+.004,vUV.y)*smoothstep(bar,bar+.004,1.-vUV.y); // bandes cinéma
     o=vec4(c,1.); }`;
   R4.COPY_FS=`#version 300 es
   precision highp float; in vec2 vUV; out vec4 o; uniform sampler2D uTex; void main(){ o=texture(uTex,vUV); }`;

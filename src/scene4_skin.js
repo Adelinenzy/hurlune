@@ -72,6 +72,40 @@
       mul4(W[i],rig.ibm[i],tmp); rig.mats.set(tmp,i*16); }
     return rig.mats;
   };
+  /* ---------- animation reciblée (R4.ANIM) ---------- */
+  function animSetup(rig){
+    const A=R4.ANIM, B=rig.B; const r=rig.root, sc=Math.hypot(r[0],r[1],r[2]);
+    const m3=[[r[0]/sc,r[4]/sc,r[8]/sc],[r[1]/sc,r[5]/sc,r[9]/sc],[r[2]/sc,r[6]/sc,r[10]/sc]];
+    const tr=m3[0][0]+m3[1][1]+m3[2][2]; let bq;
+    if(tr>-.99){ const w=Math.sqrt(1+tr)/2; bq=[(m3[2][1]-m3[1][2])/(4*w),(m3[0][2]-m3[2][0])/(4*w),(m3[1][0]-m3[0][1])/(4*w),w]; } else bq=[0,1,0,0];
+    const sk={names:B.map(b=>b.n),parent:B.map(b=>b.p),t:B.map(b=>b.t),r:B.map(b=>b.r),s:B.map(b=>b.s[0]),base:{p:[r[12],r[13],r[14]],q:A.qn(bq),s:sc}};
+    const map={}; for(const k of A.BONES) if(rig.id[k]!=null) map[k]=rig.id[k];
+    const can=A.canon(sk,map); const iF=A.qinv(can.F);
+    const Tw={}, ax={}; for(const b of A.BONES){ if(!can.T[b]) continue; Tw[b]=A.qmul(iF,can.T[b]); ax[b]=A.qrot(A.qinv(Tw[b]),A.qrot(iF,A.DIRS[b]?A.DIRS[b][1]:[0,1,0])); }
+    // descendants animés de chaque os (pour les retouches)
+    const kids={}; for(const b of A.BONES){ const i=map[b]; if(i==null) continue; kids[b]=A.BONES.filter(o=>{ let j=map[o]; if(j==null||o===b) return false; while(j>=0){ j=B[j].p; if(j===i) return true; } return false; }); }
+    rig.an={sk,map,can,iF,Tw,ax,kids,Wq:{},loc:new Array(B.length)};
+  }
+  // st : {D:[quats canoniques], h:[x,y,z] (hauteurs de hanches)} ; fx(rig, Wq) : retouches en espace personnage
+  R4.charAnim=function(rig,st,fx){
+    const A=R4.ANIM; if(!rig.an) animSetup(rig); const an=rig.an, {n,B}=rig, Wq=an.Wq;
+    A.BONES.forEach((b,bi)=>{ if(an.Tw[b]) Wq[b]=A.qn(A.qmul(an.iF,A.qmul(st.D[bi],an.can.T[b]))); });
+    if(fx) fx(rig,Wq);
+    // rotations locales
+    const sk=an.sk, wAll=new Array(n);
+    for(let i=0;i<n;i++){ const nm=B[i].n, p=B[i].p; const pW=p<0?sk.base.q:wAll[p];
+      if(Wq[nm]){ wAll[i]=Wq[nm]; an.loc[i]=A.qn(A.qmul(A.qinv(pW),Wq[nm])); } else { an.loc[i]=B[i].r; wAll[i]=A.qn(A.qmul(pW,B[i].r)); } }
+    // hanches
+    const hc=an.can.hips0, H=an.can.hipsH; const hw=A.qrot(an.iF,[hc[0]+st.h[0]*H,hc[1]+st.h[1]*H,hc[2]+st.h[2]*H]);
+    const bp=sk.base.p; const ht=A.qrot(A.qinv(sk.base.q),[hw[0]-bp[0],hw[1]-bp[1],hw[2]-bp[2]]).map(x=>x/sk.base.s);
+    const hi=rig.id.Hips; const W=rig.W, tmp=new Float32Array(16);
+    for(let i=0;i<n;i++){ const b=B[i]; const L=mtrs(i===hi?ht:b.t,an.loc[i],b.s); W[i]=W[i]||new Float32Array(16); if(b.p<0) mul4(rig.root,L,W[i]); else mul4(W[b.p],L,W[i]);
+      mul4(W[i],rig.ibm[i],tmp); rig.mats.set(tmp,i*16); }
+    return rig.mats;
+  };
+  // tourne un os (et ses descendants animés) d'une rotation q exprimée en espace personnage
+  R4.animTurn=function(rig,Wq,b,q){ const an=rig.an; if(!Wq[b]) return; Wq[b]=R4.ANIM.qn(R4.ANIM.qmul(q,Wq[b])); for(const k of an.kids[b]) if(Wq[k]) Wq[k]=R4.ANIM.qn(R4.ANIM.qmul(q,Wq[k])); };
+  R4.animDir=(rig,Wq,b)=>R4.ANIM.qrot(Wq[b],rig.an.ax[b]);
   R4.charHead=rig=>{ const m=rig.W[rig.head]; return m?[m[12],m[13],m[14]]:[0,1.6,0]; };
   R4.charHand=rig=>{ const m=rig.W[rig.hand]; return m?[m[12],m[13],m[14]]:[0,1,0]; };
 

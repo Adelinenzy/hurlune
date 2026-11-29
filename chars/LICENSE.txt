@@ -3,3 +3,5 @@ Allégés pour Hurlune avec tools/chars/convert.mjs (meshoptimizer, licence MIT)
 Décors (arbres, rochers, plantes) : Quaternius « Stylized Nature MegaKit » (https://quaternius.com), licence CC0 1.0.
 Maisons et accessoires du village : Quaternius « Medieval Village MegaKit » (https://quaternius.com), licence CC0 1.0.
 Loup-garou : Grab3D (https://grab3d.com/models/creatures/werewolf/), licence CC0 1.0.
+
+Animations (chars/anims.js) : Quaternius — Universal Animation Library 1 & 2, licence CC0 (https://quaternius.com). Reciblées sur nos personnages par tools/anims/bake.mjs.

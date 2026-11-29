@@ -85,6 +85,10 @@
     /* ---------- état ---------- */
     let chars={}, order=[], me=null, votes={}, mood=opts.mood||"dusk", tod=MOOD_TOD[mood], todT=tod, paused=false, onPick=null, canPick=()=>false, hover=null;
     let camYaw=0, drag=0, dragging=false, dragX=0, moved=0, downId=null, zoom=1, T0=performance.now(), last=0, cine=0;
+    let focus=null, camFW=0, spkAt=null, deaths=[];
+    // météo et vie sauvage
+    const wx={k:"clear",rain:0,fog:0,storm:0,snow:0,flash:0,flash2:0,bolt:6,wind:1}; R4._wx=wx; let fauna=[], eyesL=[], eyeT=8;
+    const WXT={clear:{rain:0,fog:0,storm:0,snow:0},rain:{rain:.75,fog:.25,storm:0,snow:0},storm:{rain:1,fog:.35,storm:1,snow:0},fog:{rain:0,fog:1,storm:0,snow:0},snow:{rain:0,fog:.2,storm:0,snow:.6},blizzard:{rain:0,fog:.55,storm:.6,snow:1.3}};
     const parts=[]; let pdata=new Float32Array(4096*12);
     function kitOK(){ return opts.real!==false&&qk!=="low"; }
     function loadWorld(th){ theme=th; if(world){ R4.free(gl,world.far); R4.free(gl,world.near); R4.freeKit(gl,world.kit); }
@@ -111,7 +115,7 @@
           useReal(c,p.av); }
         const s=seat(i,n); if(preview){ s.x=0; s.z=0; } c.tx=s.x; c.tz=s.z; c.sa=s.a; c.R=s.R; if(c.init){ c.x=s.x; c.z=s.z; c.init=false; if(p.alive===false){ c.die=1; } }
         if(c.alive!==false&&p.alive===false&&!c.init&&!c.holdDeath) c.dying=0.0001;
-        c.alive=p.alive!==false; c.sel=!!p.sel; c.click=!!p.click; c.sleep=!!p.sleep; c.inact=!!p.inact; c.wolf=!!p.wolf; c.point=p.point||null; });
+        c.alive=p.alive!==false; c.sel=!!p.sel; c.click=!!p.click; c.sleep=!!p.sleep; c.inact=!!p.inact; c.wolf=!!p.wolf; c.point=p.point||votes[p.id]||null; });
       for(const id of Object.keys(chars)) if(!seen.has(id)){ R4.freeChar(gl,chars[id].m); delete chars[id]; }
       order=list.map(p=>p.id);
     }
@@ -137,6 +141,9 @@
       const hp=[c.x,1.2,c.z]; const L=c.look||[0,.8,0]; const d=sub(L,hp); const f=-c.face; const lx=d[0]*Math.cos(f)+d[2]*Math.sin(f)*-1, lz=d[0]*Math.sin(f)+d[2]*Math.cos(f);
       let yaw=clamp(Math.atan2(lx,lz),-1.1,1.1), pitch=clamp(-Math.atan2(d[1],Math.hypot(lx,lz)),-.5,.6);
       if(!preview){ T.neck=[pitch*.35,yaw*.35,0]; T.head=[pitch*.65,yaw*.65,Math.sin(t*.6+c.seed)*.04]; }
+      c.lookYP=[yaw,pitch];
+      if(c.point&&chars[c.point]&&c.am){ const tg=chars[c.point]; const th=tg.headTop||[tg.x,1,tg.z]; const sh=c.rig&&c.rig.W[c.rig.id.RightArm]&&c.rootR?M.xf(c.rootR,[c.rig.W[c.rig.id.RightArm][12],c.rig.W[c.rig.id.RightArm][13],c.rig.W[c.rig.id.RightArm][14]]):[c.x,1.1,c.z];
+        const dw=nrm(sub([th[0],th[1]-.25,th[2]],sh)); const f2=c.face; c.am.pointDir=[dw[0]*Math.cos(f2)+dw[2]*Math.sin(f2),dw[1],-dw[0]*Math.sin(f2)+dw[2]*Math.cos(f2)]; }
       if(!preview&&c.warm&&!c.sleep&&mood!=="day"){ T.shL=[-1.12,.28,-.05]; T.shR=[-1.12,-.28,.05]; T.elL=[-.55,0,0]; T.elR=[-.55,0,0]; const r=Math.sin(t*3+c.seed)*.06; T.elL[0]+=r; T.elR[0]-=r; }
       if(c.talk>0){ const g=Math.sin(t*4.2+c.seed), g2=Math.sin(t*2.1+c.seed*2);
         if(g2>0){ T.shR=[-.95+g*.18,-.25,.3]; T.elR=[-1.25+g*.3,0,0]; } else { T.shL=[-.95+g*.18,.25,-.3]; T.elL=[-1.25+g*.3,0,0]; }
@@ -150,12 +157,85 @@
       const k=1-Math.exp(-dt*(c.dying?12:6));
       for(const b in T){ if(Array.isArray(T[b])){ const cur=c.pose[b]||T[b]; c.pose[b]=[lerp(cur[0],T[b][0],k),lerp(cur[1],T[b][1],k),lerp(cur[2],T[b][2],k)]; } else c.pose[b]=lerp(c.pose[b]==null?T[b]:c.pose[b],T[b],k); }
     }
+    /* ---------- animations réalistes (Quaternius) : base + transition + couche haut du corps ---------- */
+    const AN=R4.ANIM; if(AN&&!AN.clips&&realOK()) AN.load().then(()=>{});
+    const animOK=()=>AN&&AN.clips;
+    function amPlay(c,clip,fade,o){ o=o||{}; const am=c.am||(c.am={}); if(am.base&&am.base.clip===clip&&!o.force) return;
+      if(am.base) am.prev={...am.base}; am.fade=am.base?0:1; am.fadeT=fade==null?.35:fade; am.base={clip,t:o.t0||0,sp:o.sp||1}; }
+    function amUpper(c,clip,dur,w){ const am=c.am||(c.am={}); am.up={clip,t:0,dur:dur||AN.clips[clip].dur,w:0,max:w==null?1:w}; }
+    const _s1={D:[],h:[0,0,0]}, _s2={D:[],h:[0,0,0]}, _s3={D:[],h:[0,0,0]};
+    function amEval(c,dt){ const am=c.am; const b=am.base; b.t+=dt*b.sp; const out={D:new Array(AN.NB),h:[0,0,0]};
+      AN.sample(b.clip,b.t,_s1);
+      if(am.prev&&am.fade<1){ am.fade=Math.min(1,am.fade+dt/am.fadeT); am.prev.t+=dt*am.prev.sp; AN.sample(am.prev.clip,am.prev.t,_s2); const k=smooth(0,1,am.fade);
+        for(let i=0;i<AN.NB;i++) out.D[i]=AN.qslerp(_s2.D[i],_s1.D[i],k); for(let j=0;j<3;j++) out.h[j]=lerp(_s2.h[j],_s1.h[j],k); }
+      else { for(let i=0;i<AN.NB;i++) out.D[i]=_s1.D[i]; out.h=_s1.h.slice(); am.prev=null; }
+      const u=am.up; if(u){ u.t+=dt; const tl=u.dur-u.t; u.w=clamp(Math.min(u.t/.35,tl/.45),0,1)*u.max; if(tl<=0) am.up=null; else { AN.sample(u.clip,u.t,_s3);
+        AN.order.forEach((bn,i)=>{ if(AN.UPPER.has(bn)) out.D[i]=AN.qslerp(out.D[i],_s3.D[i],bn==="Spine01"?u.w*.6:u.w); }); } }
+      return out; }
+    const clipDur=k=>AN.clips[k]?AN.clips[k].dur:1;
+    // choix du clip selon l'état du personnage
+    function animState(c,dt){
+      const am=c.am||(c.am={}); if(!am.seeded){ am.seeded=true; am.sp=.9+Math.random()*.2; }
+      if(preview){ amPlay(c,cheer?"dance":"idle",.3,{t0:Math.random()*2}); return; }
+      if(c.dying||c.die>=1){
+        if(!am.dead){ am.dead=true; const fresh=!!c.dying; c.wolfStand=null; if(fresh&&am.base&&(am.base.clip==="sit"||am.base.clip==="sitTalk")){ amPlay(c,"sitUp",.25,{sp:1.25}); am.deathAt=clipDur("sitUp")/1.25*.75; } else { amPlay(c,"death",fresh?.2:0,{t0:fresh?0:99}); am.deathAt=null; } }
+        if(am.deathAt!=null){ am.deathAt-=dt; if(am.deathAt<=0){ am.deathAt=null; amPlay(c,"death",.3); } }
+        return; }
+      if(am.dead){ am.dead=false; am.base=null; }
+      if(c.wolfStand){ amPlay(c,c.wolfStand==="up"?"sitUp":"idle",.3); if(c.wolfStand==="up"&&am.base.t>clipDur("sitUp")*.95) c.wolfStand="idle"; return; }
+      amPlay(c,c.talk>0?"sitTalk":"sit",.45,{t0:Math.random()*3,sp:am.sp});
+      // petits gestes spontanés du haut du corps
+      am.fid=(am.fid==null?4+Math.random()*10:am.fid)-dt;
+      if(am.fid<=0){ am.fid=8+Math.random()*16; if(!am.up&&!c.sleep&&!c.talk&&!c.point){ const r=Math.random(); if(mood==="day"&&r<.35) amUpper(c,"foldArms",4+Math.random()*4,.85); else if(r<.5) amUpper(c,"no",2.4,.35); } }
+      if(c.point!==am.lastPoint){ if(c.point&&!c.sleep) amUpper(c,"yes",1.6,.5); am.lastPoint=c.point; }
+    }
+    // retouches procédurales : regard, bras tendu au vote, sommeil
+    function animFx(c){ return (rig,Wq)=>{ const am=c.am; const qa=AN.qax;
+      const dead=c.die>0||c.dying; const lw=am.lookW=lerp(am.lookW||0,dead||preview?0:1,.1);
+      if(lw>.01&&c.lookYP){ const [yaw,pitch]=c.lookYP;         R4.animTurn(rig,Wq,"neck",AN.qmul(qa([0,1,0],yaw*.35*lw),qa([1,0,0],pitch*.3*lw))); R4.animTurn(rig,Wq,"Head",AN.qmul(qa([0,1,0],yaw*.55*lw),qa([1,0,0],pitch*.5*lw))); }
+      const sw=am.sleepW=lerp(am.sleepW||0,c.sleep&&!dead?1:0,.04);
+      if(sw>.01){ R4.animTurn(rig,Wq,"Spine01",qa([1,0,0],.32*sw)); R4.animTurn(rig,Wq,"neck",qa([1,0,0],.55*sw)); R4.animTurn(rig,Wq,"Head",AN.qmul(qa([0,0,1],Math.sin(c.seed+performance.now()/2000)*.12*sw),qa([1,0,0],.25*sw))); }
+      const pw=am.pointW=lerp(am.pointW||0,c.point&&chars[c.point]&&!dead?1:0,.12);
+      if(pw>.01&&am.pointDir){ for(const b of ["RightArm","RightForeArm"]){ const d=R4.animDir(rig,Wq,b); R4.animTurn(rig,Wq,b,AN.qslerp([0,0,0,1],AN.qfromto(d,am.pointDir),pw)); } }
+    }; }
+    /* ---------- caméra : plan sur un personnage ---------- */
+    function focusOn(id,dur,ang,dist,sign){ if(!chars[id]||preview) return; const c=chars[id];
+      // côté du cercle le plus proche de la caméra actuelle
+      const td=nrm([-c.x,0,-c.z]), sd=[-td[2],0,td[0]]; const ce=camE||[0,5,8];
+      const pick=sg=>{ const a=ang*sg; const e=[c.x+(td[0]*Math.cos(a)+sd[0]*Math.sin(a))*4,0,c.z+(td[2]*Math.cos(a)+sd[2]*Math.sin(a))*4]; return Math.hypot(e[0]-ce[0],e[2]-ce[2]); };
+      focus={id,t:0,dur:dur||4.5,ang:ang*(sign||(pick(1)<pick(-1)?1:-1)),dist:dist||3}; }
+    /* ---------- morts selon la cause (sans rien révéler de plus que le message public) ---------- */
+    function deathFx(id,cause,from){ const c=chars[id]; if(!c) return;
+      if(cause!=="wolf"&&cause!=="white") focusOn(id,4.8,1.2,2.9);
+      deaths.push({id,cause,from,t:0});
+      // les autres se tournent vers la victime, certains réagissent
+      for(const o of order){ const x=chars[o]; if(!x||o===id||!x.alive) continue; x.lookTarget=id; x.lookT=3.5+Math.random()*2;
+        if(x.am&&animOK()&&Math.random()<.55) setTimeout(()=>{ if(x.am&&x.alive&&!x.sleep) amUpper(x,Math.random()<.5?"no":"hitHead",Math.random()<.5?2.4:.9,.6); },400+Math.random()*900); }
+    }
+    function stepDeaths(dt){
+      for(let i=deaths.length-1;i>=0;i--){ const d=deaths[i]; d.t+=dt; const c=chars[d.id]; if(!c||d.t>4){ deaths.splice(i,1); continue; }
+        const hp=c.hipsW||[c.x,.6,c.z], k=d.cause, T=d.t, R=()=>Math.random();
+        const around=(r,y)=>{ const a=R()*Math.PI*2, rr=R()*r; return [hp[0]+Math.sin(a)*rr,(y==null?hp[1]:y)+R()*.3,hp[2]+Math.cos(a)*rr]; };
+        if(k==="poison"){ if(T<3&&R()<dt*45) emit(2,around(.5),[(R()-.5)*.3,.35+R()*.3,(R()-.5)*.3],2.5+R(),.5+R()*.5,[.14,.45,.08,.5]);
+          if(T<2.2&&R()<dt*40) emit(1,around(.4,hp[1]+.3),[(R()-.5)*.4,.6+R()*.8,(R()-.5)*.4],1.4,.05,[.25,1.1,.2,1]); }
+        else if(k==="fire"){ if(T<3.2&&R()<dt*45) emit(0,around(.45,0),[(R()-.5)*.2,1.2+R()*.8,(R()-.5)*.2],.6+R()*.4,.35+R()*.3,[1,1,1,.9]);
+          if(T<3.5&&R()<dt*30) emit(1,around(.5,.3),[(R()-.5)*1,1.5+R()*1.5,(R()-.5)*1],1.6,.05,[1,.45,.12,1]);
+          if(T<3.8&&R()<dt*8) emit(2,around(.3,1.4),[(R()-.5)*.2,.7,(R()-.5)*.2],4,.9,[.08,.07,.07,.3]); }
+        else if(k==="hunter"){ if(!d.shot&&T>.35){ d.shot=true; const f=chars[d.from]; const a=f?(f.handW||f.hipsW||[f.x,.8,f.z]):[0,1,0]; const b=c.headTop?[c.headTop[0],c.headTop[1]-.45,c.headTop[2]]:[c.x,1,c.z];
+            for(let j=0;j<40;j++){ const u=j/40; emit(1,lerp3(a,b,u),[(R()-.5)*.1,(R()-.5)*.1,(R()-.5)*.1],.25+u*.2,.035,[1.6,1.2,.6,1]); }
+            for(let j=0;j<24;j++) emit(1,a.slice(),[(R()-.5)*2,(R()-.5)*2,(R()-.5)*2],.25,.06,[2,1.4,.6,1]);
+            for(let j=0;j<6;j++) emit(2,a.slice(),[(R()-.5)*.3,.3,(R()-.5)*.3],2.5,.4,[.2,.2,.2,.3]); blood(c); } }
+        else if(k==="love"){ if(T<3&&R()<dt*14) emit(1,around(.35,hp[1]+.5),[(R()-.5)*.2,.5+R()*.4,(R()-.5)*.2],2.2,.08,[1.4,.25,.55,1]); }
+        else if(k==="vote"){ if(T<3&&R()<dt*12) emit(2,around(.6,.1),[(R()-.5)*.15,.2,(R()-.5)*.15],4,1+R()*.6,[.05,.02,.07,.32]); }
+        else if(k!=="wolf"&&k!=="white"){ if(T<2&&R()<dt*30) emit(1,around(.4,hp[1]+.4),[(R()-.5)*.6,.8+R(),(R()-.5)*.6],1.5,.05,[1,.6,1.6,1]); }
+      } }
     /* ---------- attaque du loup-garou ---------- */
     let wolf=null;
     function wolfKill(id,variant,onStrike){
       const c=chars[id]; if(!c) return false;
       if(c.dying&&c.dying<1.2){ c.dying=0; c.die=0; } c.holdDeath=true;
       wolf={id,variant:variant||"wolf",t:0,onStrike,struck:false,rig:null,pose:{},alpha:1};
+      focusOn(id,6,1.25,4.8,1); deathFx(id,variant==="white"?"white":"wolf");
       if(realOK()) R4.loadChar("werewolf").then(()=>{ if(!wolf) return; const b=R4.charRig("werewolf"); if(!b) return; const g=R4.charGPU(gl,"werewolf"); g.ready.then(()=>{ if(!wolf) return; const inst=Object.create(b); inst.mats=new Float32Array(b.n*16); inst.W=[]; wolf.rig=inst; }); }).catch(()=>{});
       return true;
     }
@@ -178,10 +258,20 @@
       else if(T<3.6){ const k=E(2.35,2.8,T); pos=P; face=Math.atan2(c.x-P[0],c.z-P[2]);
         pose={hipL:[-.15,0,.12],hipR:[-.15,0,-.12],knL:[.25,0,0],knR:[.25,0,0],shL:[-.6,0,-1.1*k],shR:[-.6,0,1.1*k],elL:[-.9,0,0],elR:[-.9,0,0],spine:[.35-k*.75,0,0],neck:[-.5*k,0,0],head:[-.7*k,0,0],pelvis:[0,0,0]}; }
       else { const k=E(3.6,5.2,T); pos=lerp3(P,S0,k); face=Math.atan2(S0[0]-P[0],S0[2]-P[2]); pose=run(T*13); y=Math.abs(Math.sin(T*13))*.08; w.alpha=1-E(4.6,5.2,T); }
-      if(T>5.3){ wolf=null; return; }
+      if(T>5.3){ if(c.wolfStand&&!c.dying&&c.die<1) c.wolfStand=null; wolf=null; return; }
       const kk=1-Math.exp(-dt*14); for(const b in pose){ const cur=w.pose[b]||pose[b]; w.pose[b]=[lerp(cur[0],pose[b][0],kk),lerp(cur[1],pose[b][1],kk),lerp(cur[2],pose[b][2],kk)]; }
       w.pos=pos; w.face=face; w.y=y;
-      if(w.rig){ R4.charPose(w.rig,w.pose); const root=M.trs([pos[0],y,pos[2]],[0,face,0],1); w.rootR=M.mul(root,M.trs([0,(1.05-w.rig.hipsY)*0+0,0],[0,0,0],1)); }
+      // la victime se lève en entendant le loup
+      if(T>.35&&!w.struck&&!c.wolfStand) c.wolfStand="up";
+      if(w.rig&&animOK()){
+        const ph=T<1.5?"run":T<1.95?"leap":T<2.35?"strike":T<3.6?"howl":"back";
+        if(ph!==w.ph){ w.ph=ph; if(ph==="run"||ph==="back") amPlay(w,"sprint",.2,{sp:1.15}); else if(ph==="leap") amPlay(w,"jumpStart",.12,{t0:.55,sp:1.5}); else if(ph==="strike") amPlay(w,"scratch",.1,{t0:.35,sp:1.6}); else amPlay(w,"idle",.35); }
+        const st=amEval(w,dt); st.h[0]=0; st.h[2]=0;
+        const hk=ph==="howl"?smooth(2.4,2.9,T)*(1-smooth(3.3,3.6,T)):0;
+        R4.charAnim(w.rig,st,hk>0?(rig,Wq)=>{ const qa=AN.qax; R4.animTurn(rig,Wq,"Spine01",qa([1,0,0],-.45*hk)); R4.animTurn(rig,Wq,"neck",qa([1,0,0],-.5*hk)); R4.animTurn(rig,Wq,"Head",qa([1,0,0],-.45*hk));
+          R4.animTurn(rig,Wq,"LeftArm",qa([0,0,1],.7*hk)); R4.animTurn(rig,Wq,"RightArm",qa([0,0,1],-.7*hk)); }:null);
+        w.rootR=M.trs([pos[0],y,pos[2]],[0,face,0],1); }
+      else if(w.rig){ R4.charPose(w.rig,w.pose); const root=M.trs([pos[0],y,pos[2]],[0,face,0],1); w.rootR=M.mul(root,M.trs([0,(1.05-w.rig.hipsY)*0+0,0],[0,0,0],1)); }
     }
     function blood(c){
       const hp=c.hipsW||[c.x,.9,c.z]; const at=[hp[0],hp[1]+.45,hp[2]];
@@ -193,7 +283,7 @@
       for(const id of ids){ const c=chars[id];
         c.x=lerp(c.x,c.tx,1-Math.exp(-dt*4)); c.z=lerp(c.z,c.tz,1-Math.exp(-dt*4)); c.face=preview?0:Math.atan2(-c.x,-c.z);
         if(c.talk>0) c.talk-=dt;
-        if(c.holdDeath){ c.die=0; } else if(c.dying){ c.dying+=dt; c.die=clamp(c.dying/2.4,0,1); if(c.die>=1) c.dying=0; } else if(c.alive) c.die=0; else c.die=1;
+        if(c.holdDeath){ c.die=0; } else if(c.dying){ c.dying+=dt; c.die=clamp(c.dying/(c.rig&&animOK()?4.6:2.4),0,1); if(c.die>=1) c.dying=0; } else if(c.alive) c.die=0; else c.die=1;
         c.blink-=dt; if(c.blink<-.13) c.blink=2+Math.random()*4;
         c.lookT-=dt; if(c.lookT<=0){ c.lookT=2+Math.random()*4; const others=ids.filter(x=>x!==id&&chars[x].alive); const r=Math.random();
           c.lookTarget = r<.35||!others.length ? "fire" : pick(others); }
@@ -202,9 +292,12 @@
         if(id===me&&!spk&&!c.point) c.look=[0,.7,0];
         poseOf(c,t,dt);
         const root=M.trs([c.x,0,c.z],[0,c.face,0],1); c.root=root; c.W=R4.skeleton(root,c.pose);
-        if(c.rig){ const P2=c.pose; R4.charPose(c.rig,P2); c.rootR=M.mul(root,M.trs([P2.px||0,preview?0:(.47-c.rig.hipsY)+(P2.py||0),P2.pz||0],[0,0,0],1));
+        if(c.rig&&animOK()){ animState(c,dt); R4.charAnim(c.rig,amEval(c,dt),animFx(c)); c.rootR=root; }
+        else if(c.rig){ const P2=c.pose; R4.charPose(c.rig,P2); c.rootR=M.mul(root,M.trs([P2.px||0,preview?0:(.47-c.rig.hipsY)+(P2.py||0),P2.pz||0],[0,0,0],1)); }
+        if(c.rig){
           const hd=c.rig.W[c.rig.id.head_end!=null?c.rig.id.head_end:c.rig.head]; c.headTop=M.xf(c.rootR,[hd[12],hd[13]+.04,hd[14]]);
-          const hp=c.rig.W[c.rig.id.Hips]; c.hipsW=M.xf(c.rootR,[hp[12],hp[13],hp[14]]); }
+          const hp=c.rig.W[c.rig.id.Hips]; c.hipsW=M.xf(c.rootR,[hp[12],hp[13],hp[14]]);
+          const hn=c.rig.W[c.rig.id.RightHand]; if(hn) c.handW=M.xf(c.rootR,[hn[12],hn[13],hn[14]]); } else c.handW=null;
       }
     }
     const pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -221,12 +314,15 @@
       if(!preview&&Math.random()<dt*S.night*2.2){ const a=Math.random()*Math.PI*2,r=4+Math.random()*16; emit(2,[Math.sin(a)*r,.25+Math.random()*.4,Math.cos(a)*r],[.18,0,(Math.random()-.5)*.1],10+Math.random()*6,4+Math.random()*3,[S.fog[0]*2.2+.02,S.fog[1]*2.2+.02,S.fog[2]*2.2+.03,.26]); }
       if(!preview&&theme==="winter") for(let i=0;i<Math.round(dt*60+Math.random()*.5);i++){ const a=Math.random()*Math.PI*2,r=Math.random()*20; emit(3,[Math.sin(a)*r,8+Math.random()*3,Math.cos(a)*r],[0,-.6-Math.random()*.4,0],14,.05+Math.random()*.04,[1.4,1.45,1.5,.9]); }
       if(!preview&&theme!=="winter"&&Math.random()<dt*(S.night*.6+(theme==="forest"?.5:0))*3){ const a=Math.random()*Math.PI*2,r=6+Math.random()*14; emit(4,[Math.sin(a)*r,.4+Math.random()*1.6,Math.cos(a)*r],[(Math.random()-.5)*.3,(Math.random()-.5)*.15,(Math.random()-.5)*.3],6+Math.random()*5,.08,[2.5,3,.8,1]); }
+      ambientLife(dt,t,S);
       for(let i=parts.length-1;i>=0;i--){ const p=parts[i]; p.life+=dt; if(p.life>p.max){ parts.splice(i,1); continue; }
         p.p[0]+=p.v[0]*dt; p.p[1]+=p.v[1]*dt; p.p[2]+=p.v[2]*dt;
         if(p.k===1){ p.v[0]+=Math.sin(t*3+i)*dt*.8; p.v[1]-=dt*.2; }
         if(p.k===3){ p.v[0]=Math.sin(t*.8+p.seed*20)*.3; if(p.p[1]<0){ parts.splice(i,1); continue; } }
         if(p.k===5){ if(p.p[1]>.015){ p.v[1]-=dt*9.8; } else { p.p[1]=.015; p.v=[0,0,0]; p.s=Math.min(p.s*1.004+.0004,.16); } }
-        if(p.k===4){ p.v[0]+=Math.sin(t*1.3+p.seed*9)*dt*.3; p.v[2]+=Math.cos(t*1.1+p.seed*9)*dt*.3; } }
+        if(p.k===4){ p.v[0]+=Math.sin(t*1.3+p.seed*9)*dt*.3; p.v[2]+=Math.cos(t*1.1+p.seed*9)*dt*.3; }
+        if(p.k===6&&p.p[1]<0){ if(Math.random()<.25) emit(1,[p.p[0],.02,p.p[2]],[(Math.random()-.5)*.6,.6,(Math.random()-.5)*.6],.18,.025,[.25,.28,.32,1]); parts.splice(i,1); continue; }
+        if(p.k===7){ if(p.p[1]<=.02){ p.p[1]=.02; p.v=[0,0,0]; } else { p.v[0]=wx.wind*.55+Math.sin(t*1.7+p.seed*20)*.5; p.v[2]=wx.wind*.2+Math.cos(t*1.3+p.seed*20)*.4; p.v[1]=-.45-Math.sin(t*3+p.seed*9)*.25; p.rot=(p.rot||0)+dt*(2+p.seed*3); } } }
       if(fxK&&!preview){ const P={cupid:[[3,.6,1.4],1],seer:[[.9,1.2,3.4],1],witch:[[.6,3,.7],1],guard:[[.8,1.6,3.6],1],white:[[2.6,2.8,3.2],1],pyro:[[3.6,1.4,.3],1],rat:[[.9,2.4,.6],2],heir:[[3.2,2.6,.9],1],hunter:[[3.4,.5,.3],1],grave:[[.9,.7,.5],2],mayor:[[3.4,2.8,1],1]}[fxK];
         if(P){ const [col,kd]=P; const rate=kd===2?6:28;
           for(let i=0;i<Math.round(dt*rate+Math.random()*.6);i++){ const a=Math.random()*Math.PI*2, r=kd===2?2+Math.random()*4:.6+Math.random()*1.4;
@@ -236,8 +332,36 @@
             else { const sp=fxK==="seer"?1.6:.8; emit(1,[Math.sin(a)*r,1.6+Math.random()*1.2,Math.cos(a)*r],[Math.cos(a)*sp*(fxK==="seer"?1:.2),.5+Math.random()*.8,-Math.sin(a)*sp*(fxK==="seer"?1:.2)],2.6+Math.random(),.06+Math.random()*.04,[col[0]/4,col[1]/4,col[2]/4,1]); } } } }
       if(parts.length>3500) parts.splice(0,parts.length-3500);
     }
+    function boltFx(){ const a=Math.random()*Math.PI*2, r=40+Math.random()*30; let p=[Math.sin(a)*r,38,Math.cos(a)*r]; const pts=[];
+      while(p[1]>2){ const n=[p[0]+(Math.random()-.5)*5,p[1]-2-Math.random()*3,p[2]+(Math.random()-.5)*5]; for(let j=0;j<6;j++) pts.push(lerp3(p,n,j/6)); if(Math.random()<.2){ let b=n.slice(); for(let j=0;j<10;j++){ b=[b[0]+(Math.random()-.5)*3,b[1]-1.2,b[2]+(Math.random()-.5)*3]; pts.push(b); } } p=n; }
+      for(const q2 of pts) emit(1,q2,[0,0,0],.22,.9,[3,3.2,4.5,1]);
+      const d=Math.hypot(...pts[0]); if(typeof AUD!=="undefined"&&typeof APP!=="undefined"&&APP.set&&APP.set.sfx!==false) setTimeout(()=>{ try{ AUD.play("thunder"); }catch(e){} },d*12); }
+    function ambientLife(dt,t,S){
+      const R=Math.random, ce=camE||[0,6,10];
+      // pluie
+      if(wx.rain>.02){ const n=Math.round(dt*wx.rain*(qk==="low"?350:900)+R()*.5); for(let i=0;i<n;i++){ const a=R()*Math.PI*2, r=Math.sqrt(R())*16; emit(6,[ce[0]*.5+Math.sin(a)*r,9+R()*5,ce[2]*.5+Math.cos(a)*r],[wx.wind*.9,-11-R()*3,wx.wind*.3],1.6,.09,[.6,.65,.75,.5]); } }
+      // neige plus dense (blizzard)
+      if(wx.snow>.7&&theme==="winter"){ const n=Math.round(dt*90*(wx.snow-.6)); for(let i=0;i<n;i++){ const a=R()*Math.PI*2,r=R()*18; emit(3,[Math.sin(a)*r,7+R()*4,Math.cos(a)*r],[wx.wind*1.4,-1-R()*.6,wx.wind*.5],9,.05+R()*.04,[1.4,1.45,1.5,.9]); } }
+      // brouillard au ras du sol
+      if(wx.fog>.1&&R()<dt*wx.fog*5){ const a=R()*Math.PI*2,r=5+R()*15; emit(2,[Math.sin(a)*r,.3+R()*.6,Math.cos(a)*r],[.15*wx.wind,0,.05],12+R()*6,4.5+R()*3,[S.fog[0]*2.4+.03,S.fog[1]*2.4+.03,S.fog[2]*2.4+.035,.3]); }
+      // feuilles portées par le vent
+      if(theme!=="winter"&&R()<dt*(1.2+wx.wind*1.5)){ const a=R()*Math.PI*2,r=4+R()*10; const cols=[[.55,.3,.06],[.6,.42,.08],[.35,.4,.08],[.5,.15,.04]]; const c=cols[Math.floor(R()*cols.length)];
+        emit(7,[Math.sin(a)*r,4+R()*5,Math.cos(a)*r],[0,-.5,0],14+R()*8,.09+R()*.05,[c[0],c[1],c[2],1]); }
+      // fumée des cheminées (village)
+      if(theme==="village"&&R()<dt*6){ const k=[0,1,2,3,4,6,7,8,9,10][Math.floor(R()*10)], a=k/11*Math.PI*2+.1, r=18.5; emit(2,[Math.sin(a)*r+(R()-.5)*.4,5.2+R()*.4,Math.cos(a)*r+(R()-.5)*.4],[.25*wx.wind,.7,.08],7,.8+R()*.5,[.14,.13,.13,.22]); }
+      // oiseaux le jour, chauves-souris la nuit
+      const want=S.night>.55?(theme==="winter"?0:4):(wx.rain>.4?0:5);
+      const kind=S.night>.55?"bat":"bird";
+      fauna=fauna.filter(f=>{ f.life-=dt; return f.life>0; });
+      if(fauna.filter(f=>f.kind===kind).length<want&&R()<dt*.5){ const n=kind==="bat"?1+Math.floor(R()*2):3+Math.floor(R()*4), c0=R()*Math.PI*2, h=kind==="bat"?3+R()*3:12+R()*8, rad=kind==="bat"?5+R()*4:14+R()*12;
+        for(let i=0;i<n;i++) fauna.push({kind,a:c0+i*.18,h:h+(R()-.5)*2,r:rad+(R()-.5)*3,sp:(kind==="bat"?.9:.18)*(R()<.5?1:-1)*(.85+R()*.3),life:kind==="bat"?14+R()*10:30+R()*25,seed:R()}); }
+      for(const f of fauna){ f.a+=f.sp*dt; if(f.kind==="bat"){ f.h+=Math.sin(t*2.3+f.seed*20)*dt*1.2; f.r+=Math.sin(t*1.7+f.seed*9)*dt*1.5; } }
+      // yeux dans la forêt (la nuit)
+      eyeT-=dt; if(S.night>.6&&eyeT<=0&&theme!=="village"){ eyeT=(mood==="wolves"?5:12)+R()*10; const a=R()*Math.PI*2, r=15+R()*5; eyesL.push({p:[Math.sin(a)*r,.55+R()*.3,Math.cos(a)*r],a,t:0,dur:3+R()*4,red:mood==="wolves"||R()<.3}); }
+      eyesL=eyesL.filter(e=>(e.t+=dt)<e.dur);
+    }
     function fillParts(add,S,t){
-      let n=0; const need=(parts.length+300)*12; if(pdata.length<need) pdata=new Float32Array(need*2);
+      let n=0; const need=(parts.length+fauna.length+eyesL.length*2+300)*12; if(pdata.length<need) pdata=new Float32Array(need*2);
       const put=(x,y,z,s,r,g,b,a,k,seed,rot)=>{ const o=n*12; pdata[o]=x;pdata[o+1]=y;pdata[o+2]=z;pdata[o+3]=s;pdata[o+4]=r;pdata[o+5]=g;pdata[o+6]=b;pdata[o+7]=a;pdata[o+8]=k;pdata[o+9]=seed;pdata[o+10]=rot;pdata[o+11]=0; n++; };
       const fk=S.fireK;
       for(const p of parts){ const f=p.life/p.max;
@@ -249,9 +373,14 @@
           if(p.k===2&&p.s<2){ const lit=S.fire; put(p.p[0],p.p[1],p.p[2],p.s*(.6+f*1.6),p.c[0]+lit[0]*.015*(1-f),p.c[1]+lit[1]*.012*(1-f),p.c[2]+lit[2]*.01*(1-f),p.c[3]*(1-f)*Math.min(1,f*4),2,p.seed,p.seed*6); }
           else if(p.k===2) put(p.p[0],p.p[1],p.p[2],p.s,p.c[0],p.c[1],p.c[2],Math.sin(f*Math.PI)*p.c[3],2,p.seed,p.seed*6);
           else if(p.k===3) put(p.p[0],p.p[1],p.p[2],p.s,p.c[0]*S.snowL,p.c[1]*S.snowL,p.c[2]*S.snowL,p.c[3],3,p.seed,0);
+          else if(p.k===6){ const lt=.35+S.sky[1]*3+S.fire[0]*.01; put(p.p[0],p.p[1],p.p[2],p.s,p.c[0]*lt,p.c[1]*lt,p.c[2]*lt,p.c[3],4,p.seed,0); }
+          else if(p.k===7){ const lt=.15+S.sky[1]*2.2+S.keyCol[1]*.25+S.fire[0]*.015/(1+Math.hypot(p.p[0],p.p[2])*.4); put(p.p[0],p.p[1],p.p[2],p.s,p.c[0]*lt,p.c[1]*lt,p.c[2]*lt,Math.min(1,(p.max-p.life)/2),5,p.seed,p.rot||0); }
           else if(p.k===5){ const lt=.25+S.fire[0]*.012+S.sky[1]*2; put(p.p[0],p.p[1],p.p[2],p.s,p.c[0]*lt,p.c[1]*lt,p.c[2]*lt,Math.min(1,(p.max-p.life)/3)*.95,3,p.seed,0); }
         } }
-      if(add) for(const [v,tg] of Object.entries(votes)){ const A=chars[v],B=chars[tg]; if(!A||!B||!A.W||!B.W) continue; const a=M.xf(A.W.elR||A.W.head,[0,-.25,0]), b=headPos(B); const col=A.wolf?[3,.5,.4]:[1.6,1.1,3];
+      if(!add) for(const f of fauna){ const bat=f.kind==="bat"; const lt=bat?.02+S.fire[0]*.004:.03+S.sky[1]*.25; put(Math.sin(f.a)*f.r,f.h,Math.cos(f.a)*f.r,bat?.32:.55,lt,lt*.95,lt*.9,Math.min(1,f.life/2),6,bat?.93:.05+f.seed*.02,0); }
+      if(add) for(const e of eyesL){ const k=Math.min(1,e.t/.6,(e.dur-e.t)/.6)*(Math.sin(e.t*2.7)>-.85?1:0); const sd=[Math.cos(e.a)*.09,0,-Math.sin(e.a)*.09]; const c=e.red?[1.4,.15,.05]:[.9,1.2,.2];
+        for(const sg of [-1,1]) put(e.p[0]+sd[0]*sg,e.p[1],e.p[2]+sd[2]*sg,.045,c[0],c[1],c[2],k,1,0,0); }
+      if(add) for(const [v,tg] of Object.entries(votes)){ const A=chars[v],B=chars[tg]; if(!A||!B||!A.W||!B.W) continue; const a=A.handW||M.xf(A.W.elR||A.W.head,[0,-.25,0]), b=headPos(B); const col=A.wolf?[3,.5,.4]:[1.6,1.1,3];
         for(let k=0;k<9;k++){ const u=((t*.5+k/9+(v.length%7)*.13)%1); const h=Math.sin(u*Math.PI)*.8; put(lerp(a[0],b[0],u),lerp(a[1],b[1],u)+h,lerp(a[2],b[2],u),.07+.05*Math.sin(u*Math.PI),col[0],col[1],col[2],.9*Math.sin(u*Math.PI)+.1,1,k,0); } }
       return n;
     }
@@ -287,7 +416,7 @@
       for(const id of order){ const c=chars[id]; if(!c||!c.W) continue;
         gl.uniformMatrix4fv(p.u.uM,false,c.root);
         if(!preview){ drawM(p,logM,M.mul(c.root,M.trs([0,0,-.03],[0,0,0],c.rig?1.08:1)),null); }
-        if(c.die<1){ const alpha=c.dying?clamp(1-(c.die-.45)/.55,0,1):1; const hi=isMain&&!c.dying?(id===hover?1:(c.click?.4+.25*Math.sin(t*4):0)):0;
+        if(c.die<1){ const alpha=c.dying?(c.rig&&animOK()?clamp(1-(c.die-.8)/.2,0,1):clamp(1-(c.die-.45)/.55,0,1)):1; const hi=isMain&&!c.dying?(id===hover?1:(c.click?.4+.25*Math.sin(t*4):0)):0;
           const o={tint:c.inact?[.55,.55,.62]:[1,1,1],hi,hic:id===hover?[1.2,.9,.4]:[.7,.5,1.4],alpha};
           const g=c.rig&&sp&&R4.charGPU(gl,c.rig.slug);
           if(g){ gl.useProgram(sp.p); const u=sp.u; gl.uniformMatrix4fv(u.uM,false,c.rootR); gl.uniformMatrix4fv(u.uB,false,c.rig.mats);
@@ -297,7 +426,7 @@
           else if(!c.slug) for(const part in R4.PARTS){ const m=c.m[part]; if(!m) continue; let Mx=c.W[R4.PARTS[part]];
             if(R4.PART_OFF[part]){ let sy=1; if(part==="eyes") sy=(c.sleep||c.die>.3)?.08:(c.blink<0?.1:1); if(part==="mouth") sy=c.talk>0?.5+Math.abs(Math.sin(t*11+c.seed))*1.8:1; Mx=M.mul(Mx,M.trs(R4.PART_OFF[part],[0,0,0],1,sy)); }
             drawM(p,m,Mx,o); } }
-        if(c.die>.6&&!preview){ const r=clamp((c.die-.6)/.4,0,1); drawM(p,graveM,M.mul(c.root,M.trs([0,-(1-r)*1.1,-.75],[0,0,0],1)),null); }
+        if(c.die>.6&&!preview){ const g0=c.rig&&animOK()?.78:.6; const r=clamp((c.die-g0)/(1-g0),0,1); drawM(p,graveM,M.mul(c.root,M.trs([0,-(1-r)*1.1,-.75],[0,0,0],1)),null); }
         if(isMain&&c.sel&&c.die<1){ gl.uniform1f(p.u.uWin,1); drawM(p,ringM,M.trs([c.x,0,c.z],[0,0,0],1+.04*Math.sin(t*5)),{hi:0}); }
       }
     }
@@ -306,7 +435,7 @@
       if(paused||document.hidden) return;
       render(); }
     function render(){
-      const now=performance.now(), t=(now-T0)/1000, dt=Math.min(.05,(now-(last||now))/1000); last=now;
+      const now=performance.now(), t=(now-T0)/1000, dt=Math.min(window.R4DTMAX||.05,(now-(last||now))/1000); last=now;
       // taille
       const dpr=Math.min(window.devicePixelRatio||1,q.dpr); const offs=!canvas.clientWidth; const w=offs?canvas.width:Math.max(2,Math.floor(canvas.clientWidth*dpr)), h=offs?canvas.height:Math.max(2,Math.floor(canvas.clientHeight*dpr));
       if(!offs&&(canvas.width!==w||canvas.height!==h)){ canvas.width=w; canvas.height=h; }
@@ -315,7 +444,7 @@
       // heure du jour : avance toujours vers l'avant (vrai crépuscule / vraie aube)
       let d=(todT-tod)%1; if(d<0) d+=1; if(d>1e-4){ const sp=Math.max(.012,Math.min(.11,d*.9)); const st=Math.min(d,sp*dt); tod=(tod+st)%1; cine=lerp(cine,d>.03?1:0,1-Math.exp(-dt*1.5)); } else cine=lerp(cine,0,1-Math.exp(-dt*1.5));
       const e=Math.sin(2*Math.PI*(tod-.25));
-      updateChars(t,dt); updateWolf(t,dt);
+      updateChars(t,dt); updateWolf(t,dt); stepDeaths(dt);
       // caméra
       const meC=me&&chars[me]; let base=meC?Math.atan2(meC.x,meC.z):camYaw; if(preview) base=0;
       const R=meC?meC.R:(order.length?chars[order[0]]&&chars[order[0]].R||3:3);
@@ -324,7 +453,17 @@
       else if(preview&&cheer){ eye=[.7,1.45,2.3]; at=[0,1.12,0]; }
       else if(preview){ const a=Math.sin(t*.35)*.4+drag+.2; eye=[Math.sin(a)*3.9,1.45,Math.cos(a)*3.9]; at=[0,.95,0]; }
       else { const a=base+drag; const asp=W/H, pf=asp<1.15?1+(1.15-asp)*.5:1; const dist=((R+3.4)*zoom+cine*2.2)*pf; const hgt=(2.9+R*.12)*zoom+cine*1.2+Math.sin(t*.3)*.05; eye=[Math.sin(a+Math.sin(t*.13)*.03)*dist,hgt,Math.cos(a+Math.sin(t*.13)*.03)*dist]; at=[0,.45+cine*1.6,0]; }
+      if(!preview){
+        if(focus){ focus.t+=dt; if(focus.t>focus.dur||!chars[focus.id]) focus=null; }
+        const fwT=focus?smooth(0,.9,focus.t)*(1-smooth(focus.dur-1,focus.dur,focus.t)):0; camFW=fwT;
+        if(focus&&fwT>0){ const c=chars[focus.id]; const td=nrm([-c.x,0,-c.z]), sd=[-td[2],0,td[0]], a=focus.ang, dd=focus.dist-focus.t*.12;
+          const fe=[c.x+(td[0]*Math.cos(a)+sd[0]*Math.sin(a))*dd,1.35+Math.sin(t*.5)*.03,c.z+(td[2]*Math.cos(a)+sd[2]*Math.sin(a))*dd];
+          const hp=c.hipsW||[c.x,.6,c.z]; focus.at=lerp3(focus.at||[c.x,.95,c.z],[hp[0],Math.max(.55,hp[1]+.35),hp[2]],1-Math.exp(-dt*3)); const fa=focus.at; const k=fwT*fwT*(3-2*fwT); eye=lerp3(eye,fe,k); at=lerp3(at,fa,k); }
+        // la caméra glisse légèrement vers celui qui parle
+        let sp=null; for(const id of order){ const c=chars[id]; if(c&&c.talk>0&&c.headTop) sp=c.headTop; }
+        spkAt=lerp3(spkAt||at,sp||at,1-Math.exp(-dt*1.6)); at=lerp3(at,spkAt,.16*(1-camFW)); }
       camE=eye; const fov=preview?32:52;
+      if(window.R4CAM){ eye=window.R4CAM.eye; at=window.R4CAM.at; }
       const proj=M.persp(fov*Math.PI/180,W/H,.08,600), view=M.lookAt(eye,at,[0,1,0]); VPm=M.mul(proj,view);
       // soleil & lune placés par rapport à la caméra (coucher de soleil visible)
       const fw=nrm([at[0]-eye[0],0,at[2]-eye[2]]), rt=nrm(cross(fw,[0,1,0]));
@@ -336,6 +475,14 @@
       if(e>-.03){ keyDir=sunDir; keyCol=scl(S.sun,smooth(-.03,.06,e)); }
       else { keyDir=moonDir; keyCol=scl(wolves?[.55,.18,.14]:[.32,.42,.72],.6*smooth(-.03,-.2,e)); }
       if(preview){ keyDir=nrm([eye[0]+1.8,2.6,eye[2]+.5]); keyCol=[2.3,1.75,1.3]; }
+      // météo : nuages, brouillard, éclairs
+      { const W=WXT[wx.k]||WXT.clear, a=1-Math.exp(-dt*.35); wx.rain=lerp(wx.rain,preview?0:W.rain,a); wx.fog=lerp(wx.fog,preview?0:W.fog,a); wx.storm=lerp(wx.storm,preview?0:W.storm,a); wx.snow=lerp(wx.snow,preview?0:W.snow,a);
+        const gust=.5+.5*Math.sin(t*.37)*Math.sin(t*.91+1.3); wx.wind=(theme==="winter"?1.4:1)*(1+wx.rain*.5+wx.storm*1.1)*(.8+gust*.5);
+        const dim=1-.45*Math.max(wx.rain,wx.fog*.6); keyCol=scl(keyCol,dim); S.lit=scl(S.lit,dim); S.cloud=Math.min(1,S.cloud+wx.rain*.5+wx.fog*.2); S.cl=lerp3(S.cl,scl(S.sky,1.6),wx.rain*.6);
+        S.fogD*=1+wx.fog*3.2+wx.rain*.8; S.fogH=Math.min(.6,S.fogH+wx.fog*.2);
+        if(wx.storm>.5&&!preview){ wx.bolt-=dt; if(wx.bolt<=0){ wx.bolt=5+Math.random()*12; wx.flash=1; wx.flash2=.18; boltFx(); } }
+        wx.flash=Math.max(0,wx.flash-dt*3.2); if(wx.flash2>0){ wx.flash2-=dt; if(wx.flash2<=0) wx.flash=Math.max(wx.flash,.8); }
+        const fk=wx.flash*wx.flash; if(fk>0){ keyCol=add(keyCol,scl([1.6,1.7,2.2],fk*2)); S.lit=add(S.lit,scl([.5,.55,.7],fk)); S.sky=add(S.sky,scl([.25,.27,.35],fk)); } }
       S.keyDir=keyDir; S.keyCol=keyCol; S.fogSun=scl(keyCol,.12);
       const fl=.82+.12*Math.sin(t*11.3)+.07*Math.sin(t*6.1+1.3)+.05*Math.sin(t*23.7);
       S.fireK=1; S.fire=scl(wolves?[1,.32,.12]:[1,.48,.17],lerp(2.2,7.5,S.night)*fl); S.fireP=preview?[-2.2,1.1,1.8]:[Math.sin(t*4.1)*.05,1.0+Math.sin(t*7)*.04,Math.cos(t*3.3)*.05]; if(preview) S.fire=scl(S.fire,.35); S.fireR=preview?8:16;
@@ -373,9 +520,9 @@
       gl.bindVertexArray(quad); gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
       gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.CULL_FACE);
       // monde
-      const p=P.std; gl.useProgram(p.p); gl.uniformMatrix4fv(p.u.uVP,false,VPm); gl.uniform1f(p.u.uTime,t); gl.uniform1f(p.u.uWind,theme==="winter"?1.4:1); setLights(p,S,eye);
+      const p=P.std; gl.useProgram(p.p); gl.uniformMatrix4fv(p.u.uVP,false,VPm); gl.uniform1f(p.u.uTime,t); gl.uniform1f(p.u.uWind,wx.wind); setLights(p,S,eye);
       if(world){ gl.disable(gl.CULL_FACE); drawM(p,world.far,I); drawM(p,world.near,I); gl.enable(gl.CULL_FACE); }
-      if(world&&world.kit){ const k=P.kit; gl.useProgram(k.p); gl.uniformMatrix4fv(k.u.uVP,false,VPm); gl.uniform1f(k.u.uTime,t); gl.uniform1f(k.u.uWind,theme==="winter"?1.4:1); setLights(k,S,eye); gl.disable(gl.CULL_FACE); drawKit(k,false); gl.useProgram(p.p); }
+      if(world&&world.kit){ const k=P.kit; gl.useProgram(k.p); gl.uniformMatrix4fv(k.u.uVP,false,VPm); gl.uniform1f(k.u.uTime,t); gl.uniform1f(k.u.uWind,wx.wind); setLights(k,S,eye); gl.disable(gl.CULL_FACE); drawKit(k,false); gl.useProgram(p.p); }
       else { /* aperçu : petit sol */ if(!prevGround){ const g=new R4.Geo(); g.cyl({t:[0,-.05,0]},1.4,1.5,.05,40,R4.lin([.22,.3,.14]),4); for(let i=0;i<9;i++){ const a=i/9*Math.PI*2; g.blob({t:[Math.sin(a)*1.45,.05,Math.cos(a)*1.45],s:[1,.6,1]},.14,1,.3,2,i,R4.lin([.4,.4,.4]),5); } prevGround=R4.mesh(gl,g); } drawM(p,prevGround,I); }
       { const k=P.skin; gl.useProgram(k.p); gl.uniformMatrix4fv(k.u.uVP,false,VPm); gl.uniform1f(k.u.uTime,t); setLights(k,S,eye); gl.useProgram(p.p); }
       gl.disable(gl.CULL_FACE); drawChars(p,true,t,P.skin);
@@ -385,7 +532,7 @@
           drawM(p,eyesM,M.trs([x+Math.sin(t*.2+i)*.5,.75+hash(i)*.6,z],[0,Math.atan2(eye[0]-x,eye[2]-z),0],2.2,2.2*open),{tint:wolves?[1,.25,.15]:[1,1,1]}); }
         gl.uniform1f(p.u.uFogD,S.fogD); }
       // herbe
-      if(grass&&!preview&&theme!=="winter"){ const g=P.grass; gl.useProgram(g.p); gl.uniformMatrix4fv(g.u.uVP,false,VPm); gl.uniform1f(g.u.uTime,t); gl.uniform1f(g.u.uWind,theme==="winter"?1.4:1); setLights(g,S,eye);
+      if(grass&&!preview&&theme!=="winter"){ const g=P.grass; gl.useProgram(g.p); gl.uniformMatrix4fv(g.u.uVP,false,VPm); gl.uniform1f(g.u.uTime,t); gl.uniform1f(g.u.uWind,wx.wind); setLights(g,S,eye);
         gl.bindVertexArray(grass.vao); gl.drawArraysInstanced(gl.TRIANGLES,0,grass.n,grass.count); }
       // particules
       const pp=P.part; gl.useProgram(pp.p); gl.uniformMatrix4fv(pp.u.uVP,false,VPm); gl.uniform3fv(pp.u.uR,r3); gl.uniform3fv(pp.u.uU,u3); gl.uniform1f(pp.u.uTime,t);
@@ -407,6 +554,7 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,w,h); const cp=P.comp; gl.useProgram(cp.p);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,RT.scene); gl.uniform1i(cp.u.uScene,0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,L[0].b); gl.uniform1i(cp.u.uBloom,1);
       gl.uniform1f(cp.u.uExp,(preview?Math.min(S.exp*1.1,1.05):S.exp)*(theme==="winter"?lerp(.62,.9,S.night):1)); gl.uniform1f(cp.u.uBloomK,q.bloom?.22:0); gl.uniform1f(cp.u.uVig,preview?.35:lerp(.35,.8,S.night)); gl.uniform1f(cp.u.uTime,t); gl.uniform1f(cp.u.uGrain,.018);
+      { const gold=smooth(.22,.04,Math.abs(e-.06))*(1-S.night); gl.uniform1f(cp.u.uSat,preview?1.02:1.04+gold*.14-wx.rain*.22-wx.fog*.12-(mood==="wolves"?.12:0)); gl.uniform1f(cp.u.uFocus,preview?0:camFW*(qk==="low"?0:1)); }
       gl.uniform3fv(cp.u.uLift,wolves?[.035,0,0]:lerp3([0,0,0],[0,.006,.02],S.night)); gl.uniform3fv(cp.u.uGain,wolves?[1.12,.86,.84]:lerp3([1.03,1,.97],[.94,.97,1.08],S.night)); gl.uniform3fv(cp.u.uVigCol,wolves?[.06,0,0]:[0,0,0]);
       gl.drawArrays(gl.TRIANGLE_STRIP,0,4); gl.bindVertexArray(null); gl.activeTexture(gl.TEXTURE0);
       // étiquettes
@@ -427,10 +575,10 @@
     if(preview){ setPlayers([{id:"me",av:opts.av||{},alive:true}],"me"); }
     applyQuality(); frame();
     return {
-      setPlayers, setVotes(v){ votes=v||{}; }, speak(id){ if(chars[id]) chars[id].talk=2.4; },
+      setPlayers, setVotes(v){ votes=v||{}; for(const id in chars) chars[id].point=votes[id]||null; }, speak(id){ if(chars[id]) chars[id].talk=2.4; },
       setMood(m){ if(MOOD_TOD[m]==null) return; mood=m; todT=MOOD_TOD[m]; },
       setTheme(th){ if(th===theme||preview) return; parts.length=0; loadWorld(th); },
-      onCharReady(f){ onReady=f; }, fx(k){ fxK=k||null; }, wolfKill, preloadWolf(){ if(realOK()) R4.loadChar("werewolf").then(()=>R4.charGPU(gl,"werewolf")).catch(()=>{}); }, charReady(){ const c=chars.me; return !c||!c.slug||!!c.rig; },
+      onCharReady(f){ onReady=f; }, fx(k){ fxK=k||null; }, wolfKill, deathFx, focus:focusOn, setWeather(k,now){ if(!WXT[k]) return; wx.k=k; if(now) Object.assign(wx,WXT[k]); }, get weather(){ return wx.k; }, preloadWolf(){ if(realOK()) R4.loadChar("werewolf").then(()=>R4.charGPU(gl,"werewolf")).catch(()=>{}); }, charReady(){ const c=chars.me; return !c||!c.slug||!!c.rig; },
       setQuality(k){ if(!QUAL[k]) return; qk=k; q=Object.assign({},QUAL[k]); for(const id in chars){ chars[id].key=null; } if(!hasFloat) q.msaa=0; applyQuality(); RT=null; },
       setAvatar(av){ if(preview) setPlayers([{id:"me",av,alive:true}],"me"); },
       setPick(fn,can){ onPick=fn; canPick=can; }, setLabels(el){ labels=el; },
@@ -460,7 +608,7 @@ const V3=(function(){
     setTheme:th=>E()&&E().setTheme(legacy&&th==="camp"?"forest":th), pause:b=>E()&&E().pause(b), speak:id=>E()&&E().speak(id),
     setPick:(f,c)=>E()&&E().setPick(f,c), anchor:id=>E()?E().anchor(id):null,
     setQuality:k=>{ if(eng) eng.setQuality(k); }, fx:k=>{ if(eng) eng.fx(k); },
-    wolfKill:(id,v,f)=>eng?eng.wolfKill(id,v,f):false, preloadWolf:()=>{ if(eng) eng.preloadWolf(); }, get ok(){ return ok; }, get r4(){ return !!eng; }
+    wolfKill:(id,v,f)=>eng?eng.wolfKill(id,v,f):false, deathFx:(id,c,f)=>{ if(eng) eng.deathFx(id,c,f); }, setWeather:k=>{ if(eng) eng.setWeather(k); }, focus:(id,d)=>{ if(eng) eng.focus(id,d||3.5,.6,3); }, preloadWolf:()=>{ if(eng) eng.preloadWolf(); }, get ok(){ return ok; }, get r4(){ return !!eng; }
   };
 })();
 

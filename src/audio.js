@@ -63,6 +63,9 @@ const AUD = (function(){
     { const s=loop(noiseBuf(6,"pink")), f=c.createBiquadFilter(); f.type="bandpass"; f.frequency.value=380; f.Q.value=.7; const g=c.createGain(); g.gain.value=0;
       const lfo=c.createOscillator(), lg=c.createGain(); lfo.frequency.value=.07; lg.gain.value=260; lfo.connect(lg).connect(f.frequency);
       s.connect(f).connect(g); out(g,.4,true); s.start(); lfo.start(); amb.wind=g; }
+    // pluie
+    { const s=loop(noiseBuf(5,"white")), f=c.createBiquadFilter(); f.type="highpass"; f.frequency.value=900; const f2=c.createBiquadFilter(); f2.type="lowpass"; f2.frequency.value=7000; const g=c.createGain(); g.gain.value=0;
+      s.connect(f).connect(f2).connect(g); out(g,.3,true); s.start(); amb.rain=g; }
     // night drone
     { const g=c.createGain(); g.gain.value=0; const f=c.createBiquadFilter(); f.type="lowpass"; f.frequency.value=260; f.Q.value=2;
       const lfo=c.createOscillator(), lg=c.createGain(); lfo.frequency.value=.05; lg.gain.value=120; lfo.connect(lg).connect(f.frequency); lfo.start();
@@ -86,11 +89,15 @@ const AUD = (function(){
     const C=ctx(); if(!C||!started) { curMood=m; return; } makeBeds(); curMood=m;
     const T=C.currentTime, ramp=(g,v)=>{ g.gain.cancelScheduledValues(T); g.gain.setValueAtTime(g.gain.value,T); g.gain.linearRampToValueAtTime(v,T+2.5); };
     const L={day:[.035,0,.04],dusk:[.035,.012,.05],night:[.06,.035,.045],wolves:[.08,.06,.03]}[m]||[.03,0,.04];
-    ramp(amb.wind,L[0]); ramp(amb.drone,L[1]); ramp(amb.fire,L[2]);
+    ramp(amb.wind,L[0]*(wxNow==="storm"||wxNow==="blizzard"?2.5:1)); ramp(amb.drone,L[1]); ramp(amb.fire,L[2]);
     clearInterval(hbTimer); hbTimer=null;
     if(m==="wolves"){ hbTimer=setInterval(()=>{ if(c&&vol()>0&&ambOn()) heartbeat(c.currentTime+.01,.22); },950); }
   }
-  function unlock(){ const C=ctx(); if(!C) return; if(C.state==="suspended") C.resume(); if(!started){ started=true; if(curMood) setMood(curMood); } }
+  let wxNow="clear";
+  function setWeather(w){ wxNow=w||"clear"; const C=ctx(); if(!C||!started) return; makeBeds(); const T=C.currentTime;
+    const r={rain:.07,storm:.11}[wxNow]||0; const g=amb.rain; g.gain.cancelScheduledValues(T); g.gain.setValueAtTime(g.gain.value,T); g.gain.linearRampToValueAtTime(r,T+3);
+    if(wxNow==="storm"||wxNow==="blizzard"){ const w2=amb.wind; w2.gain.cancelScheduledValues(T); w2.gain.setValueAtTime(w2.gain.value,T); w2.gain.linearRampToValueAtTime(.09,T+3); } }
+  function unlock(){ const C=ctx(); if(!C) return; if(C.state==="suspended") C.resume(); if(!started){ started=true; if(curMood) setMood(curMood); setWeather(wxNow); } }
   document.addEventListener("pointerdown",unlock); document.addEventListener("keydown",unlock);
   function setVolume(){ if(master) master.gain.value=vol(); if(ambBus){ const on=ambOn()?1:0; ambBus.gain.value=on; ambVerb.gain.value=on; } }
 
@@ -109,11 +116,12 @@ const AUD = (function(){
       case "win": [[261.6,329.6,392],[293.7,370,440],[329.6,415.3,493.9],[392,493.9,587.3,784]].forEach((ch,i)=>chord(T+i*.32,ch,{type:"sawtooth",v:.06,dur:i===3?2.2:.5,cut:2600,wet:.55})); break;
       case "lose": [[220,261.6,329.6],[207.7,246.9,311.1],[196,233.1,293.7]].forEach((ch,i)=>chord(T+i*.6,ch,{type:"triangle",v:.08,dur:i===2?2.4:.8,cut:1200,wet:.7})); break;
       case "thunder": thunder(T); break;
+      case "shot": noiseHit(T,{f:900,q:.7,v:.55,dur:.18,wet:.6}); noiseHit(T+.02,{f:180,q:.5,v:.4,dur:.5,wet:.85}); break;
       case "howl": howl(T); break;
       case "mention": pluck(T,1046.5,{v:.12,dur:.4,type:"sine"}); pluck(T+.09,1568,{v:.1,dur:.5,type:"sine"}); break;
       case "ping": bell(T,880,{dur:1,v:.08,ratio:3,idx:1}); break;
       case "send": pluck(T,660,{v:.05,dur:.12,type:"sine",wet:.05}); break;
     }
   }
-  return {play,setMood,setVolume,unlock};
+  return {play,setMood,setVolume,unlock,setWeather};
 })();

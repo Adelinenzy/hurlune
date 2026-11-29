@@ -3,7 +3,7 @@ import os
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 src=os.path.join(ROOT,'src')+'/'
 css=open(src+'style.css').read()
-js='\n'.join(open(src+f).read() for f in ['roles.js','net.js','engine.js','art.js','emblems.js','i18n.js','audio.js','voice.js','village3d.js','scene4_core.js','scene4_chars.js','scene4_world.js','scene4_skin.js','scene4_kit.js','scene4_main.js','ui.js'])
+js='\n'.join(open(src+f).read() for f in ['roles.js','net.js','engine.js','art.js','emblems.js','i18n.js','audio.js','voice.js','village3d.js','scene4_core.js','scene4_chars.js','scene4_world.js','scene4_skin.js','scene4_anim.js','scene4_kit.js','scene4_main.js','ui.js'])
 import os as _os
 ICONS=open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)),'..','assets','head_icons.html') if _os.path.exists(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)),'..','assets','head_icons.html')) else '/home/claude/hurlune/assets/head_icons.html').read()
 html=f'''<!DOCTYPE html>

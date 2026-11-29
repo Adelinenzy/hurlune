@@ -232,7 +232,9 @@ function onPriv(o){
       const vic=m.p&&m.p.t&&m.p.t.pid, cause=m.p&&m.p.c, fresh=!(APP._killed&&APP._killed.has(m.id))&&APP.st&&APP.st.status==="running"; // le message de mort arrive avant l’état « aube »
       if((cause==="c_wolf"||cause==="c_white")&&vic&&fresh&&APP.has3d&&V3.r4){ (APP._killed=APP._killed||new Set()).add(m.id); sfx("howl");
         V3.wolfKill(vic,cause==="c_white"?"white":"wolf",()=>{ sfx("thunder"); flash("blood"); }); }
-      else { sfx("thunder"); flash(); } }
+      else { const ck=String(cause||"").replace(/^c_/,""); if(fresh&&vic&&APP.has3d&&V3.r4&&ck!=="hunter"){ (APP._killed=APP._killed||new Set()).add(m.id); V3.deathFx(vic,ck); }
+        sfx("thunder"); flash(); } }
+    else if(m.k==="hunterShot"&&APP.has3d&&V3.r4&&APP.st&&APP.st.status==="running"&&!(APP._killed&&APP._killed.has(m.id))){ (APP._killed=APP._killed||new Set()).add(m.id); const a=m.p&&m.p.a&&m.p.a.pid, tg=m.p&&m.p.t&&m.p.t.pid; if(tg){ V3.deathFx(tg,"hunter",a); sfx("shot"); } }
     else if(m.k==="voted"||m.k==="votedMayor"||m.cls==="accuse") sfx("vote");
     else if(m.x&&APP.me.name&&m.a!==APP.me.pid&&norm(m.x).includes("@"+norm(APP.me.name))) sfx("mention");
     else if(m.cls==="seer"||m.cls==="role"||m.cls==="love") sfx("ping");
@@ -509,12 +511,17 @@ function bindCreate(m){
     else { render(); await createGame(clone(c)); } };
 }
 
+/* météo du jour : la même pour tous les joueurs de la partie */
+function pickWeather(key,th){ let h=2166136261; for(const ch of key){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619); } const r=((h>>>0)%1000)/1000;
+  if(th==="winter") return r<.7?"snow":"blizzard";
+  return r<.45?"clear":r<.65?"fog":r<.87?"rain":"storm"; }
 /* ---------- GAME ---------- */
 function renderGame(){
   const st=S(), v=V();
   const night = st.status==="running"&&isNight();
   const mood= st.status==="running" ? (st.ph.k==="n_wolves"?"wolves":night?"night":"day") : "dusk";
-  if(APP.has3d) V3.setMood(mood); AUD.setMood(mood); $("#stage").classList.toggle("wolfturn",mood==="wolves");
+  if(APP.has3d) V3.setMood(mood); AUD.setMood(mood);
+  if(APP.has3d){ const th=APP.set.theme||"village", wk=(APP.game||"x")+"|"+(st.day||0)+"|"+th; if(APP._wk!==wk){ APP._wk=wk; const w=pickWeather(wk,th); V3.setWeather(w); AUD.setWeather(w); } } $("#stage").classList.toggle("wolfturn",mood==="wolves");
   $("#stage").classList.toggle("lobbying",st.status==="lobby"||st.status==="starting"||st.status==="ended");
   const scene=$("#scene"); scene.classList.toggle("night",!(st.status==="running"&&!night)); scene.classList.toggle("day",st.status==="running"&&!night);
   $("#stage").classList.toggle("is-night",night);
