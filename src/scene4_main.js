@@ -89,7 +89,7 @@
     // météo et vie sauvage
     const wx={k:"clear",rain:0,fog:0,storm:0,snow:0,flash:0,flash2:0,bolt:6,wind:1}; R4._wx=wx; let fauna=[], eyesL=[], eyeT=8;
     const WXT={clear:{rain:0,fog:0,storm:0,snow:0},rain:{rain:.75,fog:.25,storm:0,snow:0},storm:{rain:1,fog:.35,storm:1,snow:0},fog:{rain:0,fog:1,storm:0,snow:0},snow:{rain:0,fog:.2,storm:0,snow:.6},blizzard:{rain:0,fog:.55,storm:.6,snow:1.3}};
-    const parts=[]; let pdata=new Float32Array(4096*12);
+    const parts=[]; R4._parts=parts; let pdata=new Float32Array(4096*12);
     function kitOK(){ return opts.real!==false&&qk!=="low"; }
     function loadWorld(th){ theme=th; if(world){ R4.free(gl,world.far); R4.free(gl,world.near); R4.freeKit(gl,world.kit); }
       const useKit=kitOK()&&!!R4.KITS.nature; world=R4.buildWorld(gl,th,useKit);
@@ -321,7 +321,7 @@
         if(p.k===3){ p.v[0]=Math.sin(t*.8+p.seed*20)*.3; if(p.p[1]<0){ parts.splice(i,1); continue; } }
         if(p.k===5){ if(p.p[1]>.015){ p.v[1]-=dt*9.8; } else { p.p[1]=.015; p.v=[0,0,0]; p.s=Math.min(p.s*1.004+.0004,.16); } }
         if(p.k===4){ p.v[0]+=Math.sin(t*1.3+p.seed*9)*dt*.3; p.v[2]+=Math.cos(t*1.1+p.seed*9)*dt*.3; }
-        if(p.k===6&&p.p[1]<0){ if(Math.random()<.25) emit(1,[p.p[0],.02,p.p[2]],[(Math.random()-.5)*.6,.6,(Math.random()-.5)*.6],.18,.025,[.25,.28,.32,1]); parts.splice(i,1); continue; }
+        if(p.k===6&&p.p[1]<0){ if(Math.random()<.15) emit(1,[p.p[0],.02,p.p[2]],[(Math.random()-.5)*.5,.5,(Math.random()-.5)*.5],.14,.018,[.08,.09,.11,1]); parts.splice(i,1); continue; }
         if(p.k===7){ if(p.p[1]<=.02){ p.p[1]=.02; p.v=[0,0,0]; } else { p.v[0]=wx.wind*.55+Math.sin(t*1.7+p.seed*20)*.5; p.v[2]=wx.wind*.2+Math.cos(t*1.3+p.seed*20)*.4; p.v[1]=-.45-Math.sin(t*3+p.seed*9)*.25; p.rot=(p.rot||0)+dt*(2+p.seed*3); } } }
       if(fxK&&!preview){ const P={cupid:[[3,.6,1.4],1],seer:[[.9,1.2,3.4],1],witch:[[.6,3,.7],1],guard:[[.8,1.6,3.6],1],white:[[2.6,2.8,3.2],1],pyro:[[3.6,1.4,.3],1],rat:[[.9,2.4,.6],2],heir:[[3.2,2.6,.9],1],hunter:[[3.4,.5,.3],1],grave:[[.9,.7,.5],2],mayor:[[3.4,2.8,1],1]}[fxK];
         if(P){ const [col,kd]=P; const rate=kd===2?6:28;
@@ -335,15 +335,15 @@
     function boltFx(){ const a=Math.random()*Math.PI*2, r=40+Math.random()*30; let p=[Math.sin(a)*r,38,Math.cos(a)*r]; const pts=[];
       while(p[1]>2){ const n=[p[0]+(Math.random()-.5)*5,p[1]-2-Math.random()*3,p[2]+(Math.random()-.5)*5]; for(let j=0;j<6;j++) pts.push(lerp3(p,n,j/6)); if(Math.random()<.2){ let b=n.slice(); for(let j=0;j<10;j++){ b=[b[0]+(Math.random()-.5)*3,b[1]-1.2,b[2]+(Math.random()-.5)*3]; pts.push(b); } } p=n; }
       for(const q2 of pts) emit(1,q2,[0,0,0],.22,.9,[3,3.2,4.5,1]);
-      const d=Math.hypot(...pts[0]); if(typeof AUD!=="undefined"&&typeof APP!=="undefined"&&APP.set&&APP.set.sfx!==false) setTimeout(()=>{ try{ AUD.play("thunder"); }catch(e){} },d*12); }
+      const d=Math.hypot(...pts[0]); if(typeof AUD!=="undefined"&&typeof APP!=="undefined"&&APP.set&&APP.set.sfx!==false) setTimeout(()=>{ try{ AUD.play("rumble"); }catch(e){} },400+d*14); }
     function ambientLife(dt,t,S){
       const R=Math.random, ce=camE||[0,6,10];
       // pluie
-      if(wx.rain>.02){ const n=Math.round(dt*wx.rain*(qk==="low"?350:900)+R()*.5); for(let i=0;i<n;i++){ const a=R()*Math.PI*2, r=Math.sqrt(R())*16; emit(6,[ce[0]*.5+Math.sin(a)*r,9+R()*5,ce[2]*.5+Math.cos(a)*r],[wx.wind*.9,-11-R()*3,wx.wind*.3],1.6,.09,[.6,.65,.75,.5]); } }
+      if(wx.rain>.02){ const n=Math.round(dt*wx.rain*(qk==="low"?500:1400)+R()*.5); for(let i=0;i<n;i++){ const a=R()*Math.PI*2, r=Math.sqrt(R())*16; emit(6,[ce[0]*.5+Math.sin(a)*r,9+R()*5,ce[2]*.5+Math.cos(a)*r],[wx.wind*.9,-12-R()*3,wx.wind*.3],1.6,.07+R()*.03,[.7,.75,.85,.2+R()*.12]); } }
       // neige plus dense (blizzard)
       if(wx.snow>.7&&theme==="winter"){ const n=Math.round(dt*90*(wx.snow-.6)); for(let i=0;i<n;i++){ const a=R()*Math.PI*2,r=R()*18; emit(3,[Math.sin(a)*r,7+R()*4,Math.cos(a)*r],[wx.wind*1.4,-1-R()*.6,wx.wind*.5],9,.05+R()*.04,[1.4,1.45,1.5,.9]); } }
       // brouillard au ras du sol
-      if(wx.fog>.1&&R()<dt*wx.fog*5){ const a=R()*Math.PI*2,r=5+R()*15; emit(2,[Math.sin(a)*r,.3+R()*.6,Math.cos(a)*r],[.15*wx.wind,0,.05],12+R()*6,4.5+R()*3,[S.fog[0]*2.4+.03,S.fog[1]*2.4+.03,S.fog[2]*2.4+.035,.3]); }
+      if(wx.fog>.1&&R()<dt*wx.fog*4){ const a=R()*Math.PI*2,r=6+R()*16, sz=3+R()*3; emit(2,[Math.sin(a)*r,.5+sz*.22+R()*.5,Math.cos(a)*r],[.12*wx.wind,0,.04],14+R()*8,sz,[S.fog[0]*2+.03,S.fog[1]*2+.03,S.fog[2]*2+.035,.12]); }
       // feuilles portées par le vent
       if(theme!=="winter"&&R()<dt*(1.2+wx.wind*1.5)){ const a=R()*Math.PI*2,r=4+R()*10; const cols=[[.55,.3,.06],[.6,.42,.08],[.35,.4,.08],[.5,.15,.04]]; const c=cols[Math.floor(R()*cols.length)];
         emit(7,[Math.sin(a)*r,4+R()*5,Math.cos(a)*r],[0,-.5,0],14+R()*8,.09+R()*.05,[c[0],c[1],c[2],1]); }
@@ -362,7 +362,7 @@
     }
     function fillParts(add,S,t){
       let n=0; const need=(parts.length+fauna.length+eyesL.length*2+300)*12; if(pdata.length<need) pdata=new Float32Array(need*2);
-      const put=(x,y,z,s,r,g,b,a,k,seed,rot)=>{ const o=n*12; pdata[o]=x;pdata[o+1]=y;pdata[o+2]=z;pdata[o+3]=s;pdata[o+4]=r;pdata[o+5]=g;pdata[o+6]=b;pdata[o+7]=a;pdata[o+8]=k;pdata[o+9]=seed;pdata[o+10]=rot;pdata[o+11]=0; n++; };
+      const put=(x,y,z,s,r,g,b,a,k,seed,rot,w)=>{ const o=n*12; pdata[o]=x;pdata[o+1]=y;pdata[o+2]=z;pdata[o+3]=s;pdata[o+4]=r;pdata[o+5]=g;pdata[o+6]=b;pdata[o+7]=a;pdata[o+8]=k;pdata[o+9]=seed;pdata[o+10]=rot;pdata[o+11]=w||0; n++; };
       const fk=S.fireK;
       for(const p of parts){ const f=p.life/p.max;
         if(add){
@@ -373,7 +373,7 @@
           if(p.k===2&&p.s<2){ const lit=S.fire; put(p.p[0],p.p[1],p.p[2],p.s*(.6+f*1.6),p.c[0]+lit[0]*.015*(1-f),p.c[1]+lit[1]*.012*(1-f),p.c[2]+lit[2]*.01*(1-f),p.c[3]*(1-f)*Math.min(1,f*4),2,p.seed,p.seed*6); }
           else if(p.k===2) put(p.p[0],p.p[1],p.p[2],p.s,p.c[0],p.c[1],p.c[2],Math.sin(f*Math.PI)*p.c[3],2,p.seed,p.seed*6);
           else if(p.k===3) put(p.p[0],p.p[1],p.p[2],p.s,p.c[0]*S.snowL,p.c[1]*S.snowL,p.c[2]*S.snowL,p.c[3],3,p.seed,0);
-          else if(p.k===6){ const lt=.35+S.sky[1]*3+S.fire[0]*.01; put(p.p[0],p.p[1],p.p[2],p.s,p.c[0]*lt,p.c[1]*lt,p.c[2]*lt,p.c[3],4,p.seed,0); }
+          else if(p.k===6){ const fd=Math.hypot(p.p[0],p.p[2]); const lt=.25+S.sky[1]*2.2+S.keyCol[1]*.15+S.fire[0]*.06/(1+fd*fd*.15)+wx.flash*2; const iv=1/Math.abs(p.v[1]||1); put(p.p[0],p.p[1],p.p[2],p.s,p.c[0]*lt,p.c[1]*lt,p.c[2]*lt,p.c[3],4,p.seed,p.v[0]*iv,p.v[2]*iv); }
           else if(p.k===7){ const lt=.15+S.sky[1]*2.2+S.keyCol[1]*.25+S.fire[0]*.015/(1+Math.hypot(p.p[0],p.p[2])*.4); put(p.p[0],p.p[1],p.p[2],p.s,p.c[0]*lt,p.c[1]*lt,p.c[2]*lt,Math.min(1,(p.max-p.life)/2),5,p.seed,p.rot||0); }
           else if(p.k===5){ const lt=.25+S.fire[0]*.012+S.sky[1]*2; put(p.p[0],p.p[1],p.p[2],p.s,p.c[0]*lt,p.c[1]*lt,p.c[2]*lt,Math.min(1,(p.max-p.life)/3)*.95,3,p.seed,0); }
         } }
@@ -479,8 +479,8 @@
       { const W=WXT[wx.k]||WXT.clear, a=1-Math.exp(-dt*.35); wx.rain=lerp(wx.rain,preview?0:W.rain,a); wx.fog=lerp(wx.fog,preview?0:W.fog,a); wx.storm=lerp(wx.storm,preview?0:W.storm,a); wx.snow=lerp(wx.snow,preview?0:W.snow,a);
         const gust=.5+.5*Math.sin(t*.37)*Math.sin(t*.91+1.3); wx.wind=(theme==="winter"?1.4:1)*(1+wx.rain*.5+wx.storm*1.1)*(.8+gust*.5);
         const dim=1-.45*Math.max(wx.rain,wx.fog*.6); keyCol=scl(keyCol,dim); S.lit=scl(S.lit,dim); S.cloud=Math.min(1,S.cloud+wx.rain*.5+wx.fog*.2); S.cl=lerp3(S.cl,scl(S.sky,1.6),wx.rain*.6);
-        S.fogD*=1+wx.fog*3.2+wx.rain*.8; S.fogH=Math.min(.6,S.fogH+wx.fog*.2);
-        if(wx.storm>.5&&!preview){ wx.bolt-=dt; if(wx.bolt<=0){ wx.bolt=5+Math.random()*12; wx.flash=1; wx.flash2=.18; boltFx(); } }
+        S.fogD*=1+wx.fog*1.7+wx.rain*.5; S.fogH=Math.min(.6,S.fogH+wx.fog*.2);
+        if(wx.storm>.5&&!preview){ wx.bolt-=dt; if(wx.bolt<=0){ wx.bolt=10+Math.random()*16; wx.flash=1; wx.flash2=.18; boltFx(); } }
         wx.flash=Math.max(0,wx.flash-dt*3.2); if(wx.flash2>0){ wx.flash2-=dt; if(wx.flash2<=0) wx.flash=Math.max(wx.flash,.8); }
         const fk=wx.flash*wx.flash; if(fk>0){ keyCol=add(keyCol,scl([1.6,1.7,2.2],fk*2)); S.lit=add(S.lit,scl([.5,.55,.7],fk)); S.sky=add(S.sky,scl([.25,.27,.35],fk)); } }
       S.keyDir=keyDir; S.keyCol=keyCol; S.fogSun=scl(keyCol,.12);
@@ -535,7 +535,7 @@
       if(grass&&!preview&&theme!=="winter"){ const g=P.grass; gl.useProgram(g.p); gl.uniformMatrix4fv(g.u.uVP,false,VPm); gl.uniform1f(g.u.uTime,t); gl.uniform1f(g.u.uWind,wx.wind); setLights(g,S,eye);
         gl.bindVertexArray(grass.vao); gl.drawArraysInstanced(gl.TRIANGLES,0,grass.n,grass.count); }
       // particules
-      const pp=P.part; gl.useProgram(pp.p); gl.uniformMatrix4fv(pp.u.uVP,false,VPm); gl.uniform3fv(pp.u.uR,r3); gl.uniform3fv(pp.u.uU,u3); gl.uniform1f(pp.u.uTime,t);
+      const pp=P.part; gl.useProgram(pp.p); gl.uniformMatrix4fv(pp.u.uVP,false,VPm); gl.uniform3fv(pp.u.uR,r3); gl.uniform3fv(pp.u.uU,u3); gl.uniform3fv(pp.u.uCamP,eye); gl.uniform1f(pp.u.uTime,t);
       gl.depthMask(false); gl.enable(gl.BLEND); gl.bindVertexArray(pvao);
       gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA); let n=fillParts(false,S,t); if(n){ gl.bindBuffer(gl.ARRAY_BUFFER,pinst); gl.bufferData(gl.ARRAY_BUFFER,pdata.subarray(0,n*12),gl.DYNAMIC_DRAW); gl.uniform1f(pp.u.uAdd,0); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,n); }
       gl.blendFunc(gl.ONE,gl.ONE); n=fillParts(true,S,t); if(n){ gl.bindBuffer(gl.ARRAY_BUFFER,pinst); gl.bufferData(gl.ARRAY_BUFFER,pdata.subarray(0,n*12),gl.DYNAMIC_DRAW); gl.uniform1f(pp.u.uAdd,1); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,n); }

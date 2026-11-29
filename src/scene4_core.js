@@ -235,13 +235,14 @@ const R4 = {};
   // particules instanciées (flammes procédurales, braises, fumée, neige, lucioles, étincelles)
   R4.PART_VS=`#version 300 es
   layout(location=0) in vec2 aQ; layout(location=1) in vec4 aPS; layout(location=2) in vec4 aCol; layout(location=3) in vec4 aK;
-  uniform mat4 uVP; uniform vec3 uR,uU; out vec2 vUV; out vec4 vCol; out vec4 vK;
-  void main(){ float rot=aK.z; vec2 q=vec2(aQ.x*cos(rot)-aQ.y*sin(rot),aQ.x*sin(rot)+aQ.y*cos(rot));
-    bool rain=aK.x>3.5&&aK.x<4.5; if(rain) q=vec2(aQ.x*.22,aQ.y*7.);
-    vec3 up=(aK.x<.5||rain)?vec3(0,1,0):uU; vec3 p=aPS.xyz+(uR*q.x+up*(q.y+(aK.x<.5?.5:0.)))*aPS.w;
-    vUV=aQ+.5; vCol=aCol; vK=aK; gl_Position=uVP*vec4(p,1.); }`;
+  uniform mat4 uVP; uniform vec3 uR,uU,uCamP; out vec2 vUV; out vec4 vCol; out vec4 vK; out float vY; out float vCD;
+  void main(){ float rot=aK.z; vec2 q=vec2(aQ.x*cos(rot)-aQ.y*sin(rot),aQ.x*sin(rot)+aQ.y*cos(rot)); vec3 p;
+    if(aK.x>3.5&&aK.x<4.5){ // pluie : trait fin orienté selon sa vitesse
+      vec3 d=normalize(vec3(aK.z,-1.,aK.w)); vec3 sd=normalize(uR-d*dot(uR,d)); p=aPS.xyz+sd*aQ.x*.016+d*aQ.y*aPS.w*8.; }
+    else { vec3 up=aK.x<.5?vec3(0,1,0):uU; p=aPS.xyz+(uR*q.x+up*(q.y+(aK.x<.5?.5:0.)))*aPS.w; }
+    vY=p.y; vCD=length(p-uCamP); vUV=aQ+.5; vCol=aCol; vK=aK; gl_Position=uVP*vec4(p,1.); }`;
   R4.PART_FS=`#version 300 es
-  precision highp float; in vec2 vUV; in vec4 vCol; in vec4 vK; out vec4 o; uniform float uTime,uAdd;
+  precision highp float; in vec2 vUV; in vec4 vCol; in vec4 vK; in float vY; in float vCD; out vec4 o; uniform float uTime,uAdd;
   ${NOISE}
   void main(){ float k=vK.x; vec2 uv=vUV;
     if(k<.5){ // flamme
@@ -253,12 +254,13 @@ const R4 = {};
       float a=smoothstep(.04,.35,f); o=vec4(c*a*vCol.a,a*vCol.a); return; }
     float d=length(uv-.5)*2.;
     if(k<1.5){ float a=smoothstep(1.,.0,d); o=vec4(vCol.rgb*a*a*vCol.a*3.,a*vCol.a); return; } // braise / étincelle
-    if(k<2.5){ float nn=fbm(vec3(uv*3.+vK.y*9.,uTime*.15+vK.y)); float a=smoothstep(1.,.15,d+(nn-.5)*.9)*vCol.a; o=vec4(vCol.rgb,a); return; } // fumée / brume
-    if(k>3.5&&k<4.5){ float a=smoothstep(1.,0.,abs(uv.x-.5)*2.)*smoothstep(0.,.35,uv.y)*smoothstep(1.,.65,uv.y)*vCol.a; o=vec4(vCol.rgb*a,a); return; } // pluie
-    if(k>4.5&&k<5.5){ vec2 c=(uv-.5)*vec2(2.,3.4); float e=length(c); float a=smoothstep(1.,.9,e+abs(c.y)*.15); float vein=smoothstep(.06,.0,abs(c.x))*.35; o=vec4(vCol.rgb*(1.-vein)*a*vCol.a,a*vCol.a); return; } // feuille
+    if(k<2.5){ float nn=fbm(vec3(uv*2.4+vK.y*9.,uTime*.12+vK.y)); float a=smoothstep(1.,.1,d+(nn-.5)*.8)*smoothstep(1.,.5,d)*vCol.a;
+      a*=smoothstep(-.15,.9,vY)*smoothstep(.6,3.5,vCD); o=vec4(vCol.rgb,a); return; } // fumée / brume : bords ronds, fondue au sol et près de la caméra
+    if(k>3.5&&k<4.5){ float x=1.-abs(uv.x-.5)*2.; float a=x*x*smoothstep(0.,.9,uv.y)*smoothstep(1.,.92,uv.y)*vCol.a*smoothstep(.5,2.,vCD); o=vec4(vCol.rgb,a); return; } // pluie
+    if(k>4.5&&k<5.5){ vec2 c=(uv-.5)*vec2(2.,3.4); float e=length(c); float a=smoothstep(1.,.9,e+abs(c.y)*.15); float vein=smoothstep(.06,.0,abs(c.x))*.35; o=vec4(vCol.rgb*(1.-vein),a*vCol.a); return; } // feuille
     if(k>5.5&&k<6.5){ vec2 c=uv-.5; float bat=step(.5,fract(vK.y*7.)); float f=sin(uTime*mix(7.,15.,bat)+vK.y*40.); float ax=abs(c.x);
       float wy=ax*f*.55; float th=.07*(1.-ax*1.7)*(1.+bat*.6); float wing=step(ax,.48)*smoothstep(th,th*.4,abs(c.y-wy));
-      float body=smoothstep(.09,.05,length(c*vec2(1.6,1.))); float a=max(wing,body)*vCol.a; o=vec4(vCol.rgb*a,a); return; } // oiseau / chauve-souris
+      float body=smoothstep(.09,.05,length(c*vec2(1.6,1.))); float a=max(wing,body)*vCol.a; o=vec4(vCol.rgb,a); return; } // oiseau / chauve-souris
     float a=smoothstep(1.,0.,d); o=vec4(vCol.rgb*a*vCol.a,a*vCol.a); }`;
   // post-process
   R4.QUAD_VS=`#version 300 es

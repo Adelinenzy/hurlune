@@ -52,6 +52,11 @@ const AUD = (function(){
     noiseHit(T,{f:3000,q:.5,v:.5,dur:.15,type:"highpass",wet:.6});
     const o=c.createOscillator(); o.type="sine"; o.frequency.setValueAtTime(70,T); o.frequency.exponentialRampToValueAtTime(30,T+1.5); const og=c.createGain(); o.connect(og); env(og,T,.01,.6,1.6); out(og,.3); o.start(T); o.stop(T+1.7);
   }
+  // grondement lointain de l'orage (ambiance, distinct du son de mort)
+  function rumble(T){ const pa=AMB; AMB=true;
+    const s=c.createBufferSource(); s.buffer=noiseBuf(6,"brown"); const f=c.createBiquadFilter(); f.type="lowpass"; f.frequency.setValueAtTime(420,T); f.frequency.exponentialRampToValueAtTime(110,T+5);
+    const g=c.createGain(); g.gain.setValueAtTime(.0001,T); g.gain.exponentialRampToValueAtTime(.32,T+.5); g.gain.linearRampToValueAtTime(.22,T+1.6); g.gain.exponentialRampToValueAtTime(.0001,T+5.6);
+    s.connect(f).connect(g); out(g,.75,true); s.start(T); s.stop(T+5.8); AMB=pa; }
   function heartbeat(T,v=.55){ for(const [dt,f,vv] of [[0,62,v],[.24,52,v*.75]]){ const o=c.createOscillator(); o.type="sine"; o.frequency.setValueAtTime(f*1.6,T+dt); o.frequency.exponentialRampToValueAtTime(f,T+dt+.08); const g=c.createGain(); o.connect(g); env(g,T+dt,.008,vv,.28); out(g,.15,true); o.start(T+dt); o.stop(T+dt+.35); } }
   function chord(T,fs,{type="sawtooth",v=.08,dur=1.2,cut=1800,wet=.5,stagger=0}={}){ fs.forEach((f,i)=>{ const o=c.createOscillator(); o.type=type; o.frequency.value=f; const fl=c.createBiquadFilter(); fl.type="lowpass"; fl.frequency.setValueAtTime(cut*.4,T); fl.frequency.linearRampToValueAtTime(cut,T+.15); const g=c.createGain(); o.connect(fl).connect(g); const t0=T+i*stagger; g.gain.setValueAtTime(.0001,t0); g.gain.exponentialRampToValueAtTime(v,t0+.06); g.gain.setValueAtTime(v,t0+dur*.6); g.gain.exponentialRampToValueAtTime(.0001,t0+dur); out(g,wet); o.start(t0); o.stop(t0+dur+.1); }); }
 
@@ -64,8 +69,11 @@ const AUD = (function(){
       const lfo=c.createOscillator(), lg=c.createGain(); lfo.frequency.value=.07; lg.gain.value=260; lfo.connect(lg).connect(f.frequency);
       s.connect(f).connect(g); out(g,.4,true); s.start(); lfo.start(); amb.wind=g; }
     // pluie
-    { const s=loop(noiseBuf(5,"white")), f=c.createBiquadFilter(); f.type="highpass"; f.frequency.value=900; const f2=c.createBiquadFilter(); f2.type="lowpass"; f2.frequency.value=7000; const g=c.createGain(); g.gain.value=0;
-      s.connect(f).connect(f2).connect(g); out(g,.3,true); s.start(); amb.rain=g; }
+    { const g=c.createGain(); g.gain.value=0;
+      const s=loop(noiseBuf(7,"pink")), f=c.createBiquadFilter(); f.type="bandpass"; f.frequency.value=1500; f.Q.value=.45; const f2=c.createBiquadFilter(); f2.type="lowpass"; f2.frequency.value=4200;
+      const s2=loop(noiseBuf(5,"brown")), f3=c.createBiquadFilter(); f3.type="lowpass"; f3.frequency.value=500; const g2=c.createGain(); g2.gain.value=.6;
+      const lfo=c.createOscillator(), lg=c.createGain(); lfo.frequency.value=.09; lg.gain.value=350; lfo.connect(lg).connect(f.frequency); lfo.start();
+      s.connect(f).connect(f2).connect(g); s2.connect(f3).connect(g2).connect(g); out(g,.45,true); s.start(); s2.start(); amb.rain=g; }
     // night drone
     { const g=c.createGain(); g.gain.value=0; const f=c.createBiquadFilter(); f.type="lowpass"; f.frequency.value=260; f.Q.value=2;
       const lfo=c.createOscillator(), lg=c.createGain(); lfo.frequency.value=.05; lg.gain.value=120; lfo.connect(lg).connect(f.frequency); lfo.start();
@@ -95,7 +103,7 @@ const AUD = (function(){
   }
   let wxNow="clear";
   function setWeather(w){ wxNow=w||"clear"; const C=ctx(); if(!C||!started) return; makeBeds(); const T=C.currentTime;
-    const r={rain:.07,storm:.11}[wxNow]||0; const g=amb.rain; g.gain.cancelScheduledValues(T); g.gain.setValueAtTime(g.gain.value,T); g.gain.linearRampToValueAtTime(r,T+3);
+    const r={rain:.05,storm:.075}[wxNow]||0; const g=amb.rain; g.gain.cancelScheduledValues(T); g.gain.setValueAtTime(g.gain.value,T); g.gain.linearRampToValueAtTime(r,T+3);
     if(wxNow==="storm"||wxNow==="blizzard"){ const w2=amb.wind; w2.gain.cancelScheduledValues(T); w2.gain.setValueAtTime(w2.gain.value,T); w2.gain.linearRampToValueAtTime(.09,T+3); } }
   function unlock(){ const C=ctx(); if(!C) return; if(C.state==="suspended") C.resume(); if(!started){ started=true; if(curMood) setMood(curMood); setWeather(wxNow); } }
   document.addEventListener("pointerdown",unlock); document.addEventListener("keydown",unlock);
@@ -116,6 +124,7 @@ const AUD = (function(){
       case "win": [[261.6,329.6,392],[293.7,370,440],[329.6,415.3,493.9],[392,493.9,587.3,784]].forEach((ch,i)=>chord(T+i*.32,ch,{type:"sawtooth",v:.06,dur:i===3?2.2:.5,cut:2600,wet:.55})); break;
       case "lose": [[220,261.6,329.6],[207.7,246.9,311.1],[196,233.1,293.7]].forEach((ch,i)=>chord(T+i*.6,ch,{type:"triangle",v:.08,dur:i===2?2.4:.8,cut:1200,wet:.7})); break;
       case "thunder": thunder(T); break;
+      case "rumble": if(ambOn()) rumble(T); break;
       case "shot": noiseHit(T,{f:900,q:.7,v:.55,dur:.18,wet:.6}); noiseHit(T+.02,{f:180,q:.5,v:.4,dur:.5,wet:.85}); break;
       case "howl": howl(T); break;
       case "mention": pluck(T,1046.5,{v:.12,dur:.4,type:"sine"}); pluck(T+.09,1568,{v:.1,dur:.5,type:"sine"}); break;
